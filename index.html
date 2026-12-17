@@ -238,6 +238,23 @@ svg{display:block}
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=5"></script>
+<script>
+// Se o app não carregar (arquivo velho guardado no iPhone, sem internet), avisa e oferece recarregar em vez de ficar tudo escuro.
+setTimeout(function () {
+  if (window.__telemetroOk) return;
+  var t = document.getElementById('rapido');
+  t.querySelector('p').textContent = 'Não carregou direito. Toque para tentar de novo.';
+  var b = document.getElementById('btRapido');
+  b.textContent = 'Recarregar';
+  b.onclick = function () {
+    (navigator.serviceWorker ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]))
+      .then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+      .then(function () { return window.caches ? caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }) : 0; })
+      .finally(function () { location.replace(location.pathname + '?r=' + Date.now()); });
+  };
+  t.classList.add('on');
+}, 4000);
+</script>
 </body>
 </html>

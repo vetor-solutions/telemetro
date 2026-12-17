@@ -1,6 +1,6 @@
 import { distancia, destino, normDeg, suavizarRumo, formatarDist, formatarErro, cardeal,
-  moverRegua, mediaGPS, zonaMorta, elevacaoCamera, faixaInclinacao, anguloPara } from './geo.js';
-import { declinacao } from './declinacao.js';
+  moverRegua, mediaGPS, zonaMorta, elevacaoCamera, faixaInclinacao, anguloPara } from './geo.js?v=5';
+import { declinacao } from './declinacao.js?v=5';
 
 const $ = id => document.getElementById(id);
 const MARCAS = [100, 250, 500, 1000, 1500];
@@ -391,5 +391,6 @@ addEventListener('keydown', e => { // computador: setas simulam bússola e incli
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { est.inclinacao = (est.inclinacao ?? -2) + (e.key === 'ArrowUp' ? 0.1 : -0.1); agendar(); }
 });
 if (SIM) { est.bruto = 90; est.inclinacao = -2.3; }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
 agendar();
+window.__telemetroOk = true;   // sinal para o aviso de "não carregou" do index.html
