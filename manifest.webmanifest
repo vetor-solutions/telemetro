@@ -1,0 +1,16 @@
+{
+  "name": "Telêmetro da Janela",
+  "short_name": "Telêmetro",
+  "description": "Estime a distância até o que você vê: mire com a câmera e ache o ponto no mapa.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
