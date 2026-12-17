@@ -1,27 +1,26 @@
-import { distancia, destino, angDiff, normDeg, suavizarRumo, formatarDist, formatarErro, cardeal,
+import { distancia, destino, normDeg, suavizarRumo, formatarDist, formatarErro, cardeal,
   moverRegua, mediaGPS, zonaMorta } from './geo.js';
 import { declinacao } from './declinacao.js';
 
 const $ = id => document.getElementById(id);
 const MARCAS = [100, 250, 500, 1000, 1500];
+const AMARELO = '#ffd60a', VERDE = '#30d158', AZUL = '#0a84ff';
 const SIM = new URLSearchParams(location.search).has('sim'); // teste no computador
 const ler = (k, v) => { try { return JSON.parse(localStorage.getItem(k)) ?? v; } catch { return v; } };
+const gravar = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 const est = {
-  leituras: [],            // GPS com o celular parado
-  pos: null,               // {lat, lon, erro}
-  bruto: null,             // rumo magnético suavizado
-  exibido: null,           // rumo verdadeiro mostrado (com zona morta)
-  temBussola: false,
+  leituras: [], pos: null,
+  bruto: null, exibido: null, temBussola: false,
   dist: ler('dist', 500),
-  ajuste: ler('ajuste', null), // {graus, lat, lon}
+  ajuste: ler('ajuste', null),   // {graus, lat, lon}
 };
 
 /* ---------- rumo ---------- */
 function ajusteAqui() {
   const a = est.ajuste, p = est.pos;
   if (!a) return 0;
-  if (p && distancia(p.lat, p.lon, a.lat, a.lon) > 500) return 0; // ajuste feito em outro lugar
+  if (p && distancia(p.lat, p.lon, a.lat, a.lon) > 500) return 0;
   return a.graus;
 }
 function rumoVerdadeiro() {
@@ -57,21 +56,20 @@ async function pedirSensores() {
     }
     addEventListener('deviceorientationabsolute', aoOrientar, true);
     addEventListener('deviceorientation', aoOrientar, true);
-  } catch { $('rumoTxt').textContent = 'Sem bússola: libere Movimento e Orientação no Safari'; }
+  } catch { est.semBussola = true; agendar(); }
 }
 async function ligarCamera() {
+  const v = $('video');
   try {
-    $('video').srcObject = await navigator.mediaDevices.getUserMedia({
+    v.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-  } catch {
-    $('camMsg').style.display = 'flex';
-    $('camMsg').textContent = 'Câmera bloqueada. Libere em Ajustes › Safari › Câmera.';
-  }
+    v.onloadeddata = () => v.classList.add('viva');
+  } catch { $('semCam').style.display = 'flex'; $('retic').style.display = 'none'; }
 }
 function novaLeitura(lat, lon, acc) {
   if (acc > 100) return;
   const m = mediaGPS(est.leituras);
-  if (m && distancia(m.lat, m.lon, lat, lon) > Math.max(40, acc * 2)) est.leituras = []; // mudou de lugar
+  if (m && distancia(m.lat, m.lon, lat, lon) > Math.max(40, acc * 2)) est.leituras = [];
   est.leituras.push({ lat, lon, acc });
   if (est.leituras.length > 60) est.leituras.shift();
   const primeira = !est.pos;
@@ -82,63 +80,84 @@ function novaLeitura(lat, lon, acc) {
 function ligarGPS() {
   if (SIM) { novaLeitura(-21.6947, -45.2553, 6); return; }
   navigator.geolocation?.watchPosition(p => novaLeitura(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
-    () => { $('gps').textContent = 'Sem GPS'; }, { enableHighAccuracy: true, maximumAge: 0 });
+    () => { est.semGPS = true; agendar(); }, { enableHighAccuracy: true, maximumAge: 0 });
 }
 
 /* ---------- mapa ---------- */
 const URL_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const mapa = L.map('mapa', { zoomControl: false, keyboard: false, dragging: false, touchZoom: 'center',
-  scrollWheelZoom: 'center', doubleClickZoom: 'center', boxZoom: false, attributionControl: true })
+  scrollWheelZoom: 'center', doubleClickZoom: 'center', boxZoom: false, zoomSnap: 0.25 })
   .setView([-21.6947, -45.2553], 17);
+mapa.attributionControl.setPrefix(false);
 L.tileLayer(URL_SAT, { maxZoom: 20, maxNativeZoom: 18, attribution: '© Esri, Maxar' }).addTo(mapa);
-const linha = L.polyline([], { color: '#ffb020', weight: 3, interactive: false }).addTo(mapa);
-const eu = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#4da3ff', fillOpacity: 1, interactive: false });
-const ALVO_SVG = '<svg viewBox="0 0 44 44" width="44" height="44"><g fill="none" stroke="#000" stroke-width="5"><circle cx="22" cy="22" r="12"/><path d="M22 0v12M22 32v12M0 22h12M32 22h12"/></g><g fill="none" stroke="#3ddc84" stroke-width="2.5"><circle cx="22" cy="22" r="12"/><path d="M22 0v12M22 32v12M0 22h12M32 22h12"/></g></svg>';
-const alvo = L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: 'alvo', html: ALVO_SVG, iconSize: [44, 44], iconAnchor: [22, 22] }) });
+const sombraLinha = L.polyline([], { color: '#000', weight: 6, opacity: 0.35, interactive: false }).addTo(mapa);
+const linha = L.polyline([], { color: AMARELO, weight: 3, interactive: false }).addTo(mapa);
+const eu = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 3, fillColor: AZUL, fillOpacity: 1, interactive: false });
+const ALVO_SVG = `<svg viewBox="0 0 48 48" width="48" height="48"><g fill="none" stroke-linecap="round">
+  <g stroke="rgba(0,0,0,.55)" stroke-width="5"><circle cx="24" cy="24" r="11"/><path d="M24 3v10M24 35v10M3 24h10M35 24h10"/></g>
+  <g stroke="${VERDE}" stroke-width="2.4"><circle cx="24" cy="24" r="11"/><path d="M24 3v10M24 35v10M3 24h10M35 24h10"/></g></g>
+  <circle cx="24" cy="24" r="2.6" fill="${VERDE}"/></svg>`;
+const alvo = L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: '', html: ALVO_SVG, iconSize: [48, 48], iconAnchor: [24, 24] }) });
+const rotulo = m => (m >= 1000 ? (m / 1000).toLocaleString('pt-BR') + ' km' : m + ' m');
 const marcas = MARCAS.map(m => L.marker([0, 0], { interactive: false,
-  icon: L.divIcon({ className: '', html: `<span class="marca">${m >= 1000 ? (m / 1000).toLocaleString('pt-BR') + ' km' : m + ' m'}</span>`, iconSize: [0, 0] }) }));
+  icon: L.divIcon({ className: '', html: `<span class="marca">${rotulo(m)}</span>`, iconSize: [0, 0] }) }));
 
 /* ---------- desenho ---------- */
 let pendente = false;
 function agendar() { if (!pendente) { pendente = true; requestAnimationFrame(desenhar); } }
+function partes(m, erro) { // "≈ 1,24 km" → partes para a tipografia
+  const t = formatarDist(m, erro).replace('≈ ', ''), i = t.lastIndexOf(' ');
+  return { num: t.slice(0, i), uni: t.slice(i + 1) };
+}
 function desenhar() {
   pendente = false;
   const p = est.pos, h = est.exibido;
-  $('gps').textContent = p ? `GPS ± ${Math.round(p.erro)} m` : 'GPS…';
-  $('gps').style.color = !p ? '#fff' : p.erro <= 15 ? 'var(--ok)' : 'var(--ac)';
-  $('rumoTxt').textContent = h == null ? (est.temBussola ? '' : $('rumoTxt').textContent) : `${String(Math.round(h)).padStart(3, '0')}° ${cardeal(h)}`;
-  if (!p || h == null) { $('dist').textContent = '—'; $('erro').textContent = ''; return; }
+  const gps = $('gps');
+  gps.className = 'capsula vidro ' + (!p ? '' : p.erro <= 15 ? 'bom' : 'medio');
+  gps.querySelector('span').textContent = p ? `± ${Math.round(p.erro)} m` : est.semGPS ? 'Sem localização' : 'Procurando GPS…';
+  const r = $('rumo');
+  if (h != null) { r.textContent = `${cardeal(h)}  ${String(Math.round(h)).padStart(3, '0')}°`; r.classList.add('on'); }
+  $('foto').disabled = !p || h == null;
+  if (!p || h == null) {
+    const falta = est.semBussola ? 'Libere Movimento e Orientação no Safari' : est.semGPS ? 'Libere a localização no Safari' : !p ? 'Procurando sua posição…' : 'Aguardando a bússola…';
+    $('dist').innerHTML = `<span class="espera">${falta}</span>`; $('sub').textContent = '';
+    return;
+  }
   const ll = [p.lat, p.lon], ponto = destino(p.lat, p.lon, h, est.dist);
+  const fim = destino(p.lat, p.lon, h, Math.max(2000, est.dist * 1.3));
   eu.setLatLng(ll).addTo(mapa);
-  linha.setLatLngs([ll, destino(p.lat, p.lon, h, Math.max(2000, est.dist * 1.3))]);
-  MARCAS.forEach((m, i) => { // esconde a marca que ficaria embaixo do alvo
-    if (Math.abs(m - est.dist) < est.dist * 0.06) marcas[i].remove(); else marcas[i].setLatLng(destino(p.lat, p.lon, h, m)).addTo(mapa);
+  linha.setLatLngs([ll, fim]); sombraLinha.setLatLngs([ll, fim]);
+  MARCAS.forEach((m, i) => {
+    if (Math.abs(m - est.dist) < est.dist * 0.08) marcas[i].remove();
+    else marcas[i].setLatLng(destino(p.lat, p.lon, h, m)).addTo(mapa);
   });
   alvo.setLatLng(ponto).addTo(mapa);
   mapa.setView(ponto, mapa.getZoom(), { animate: false });
-  $('dist').textContent = formatarDist(est.dist, p.erro);
-  $('erro').textContent = formatarErro(p.erro);
+  const { num, uni } = partes(est.dist, p.erro);
+  $('dist').innerHTML = `<span class="aprox">≈</span><span class="num">${num}</span><span class="uni">${uni}</span>`;
+  $('sub').innerHTML = `<span id="erro">${formatarErro(p.erro)}</span>`;
 }
 
 /* ---------- régua ---------- */
 let xAnt = null, deslocamento = 0;
 const regua = $('regua');
-regua.addEventListener('pointerdown', e => { xAnt = e.clientX; regua.setPointerCapture(e.pointerId); });
+if (ler('reguaUsada', false)) $('dicaRegua').style.opacity = 0;
+regua.addEventListener('pointerdown', e => { xAnt = e.clientX; regua.setPointerCapture(e.pointerId); $('dicaRegua').style.opacity = 0; });
 regua.addEventListener('pointermove', e => {
   if (xAnt == null) return;
   const dx = e.clientX - xAnt; xAnt = e.clientX;
-  est.dist = moverRegua(est.dist, -dx);          // arrastar para a esquerda afasta, como puxar uma fita
-  deslocamento += dx; $('riscos').style.backgroundPositionX = `${deslocamento}px, ${deslocamento}px`;
+  est.dist = moverRegua(est.dist, -dx);         // puxar para a esquerda afasta, como uma fita métrica
+  deslocamento += dx; $('riscos').style.backgroundPosition = `${deslocamento}px center, ${deslocamento}px center`;
   agendar();
 });
-const soltar = () => { if (xAnt != null) localStorage.setItem('dist', JSON.stringify(est.dist)); xAnt = null; };
+const soltar = () => { if (xAnt != null) { gravar('dist', est.dist); gravar('reguaUsada', true); } xAnt = null; };
 regua.addEventListener('pointerup', soltar); regua.addEventListener('pointercancel', soltar);
 
-/* ---------- girar a linha (ajuste fino da bússola) ---------- */
+/* ---------- girar a linha ---------- */
 function girar(g) {
   if (!est.pos) return;
   est.ajuste = { graus: ajusteAqui() + g, lat: est.pos.lat, lon: est.pos.lon };
-  localStorage.setItem('ajuste', JSON.stringify(est.ajuste));
+  gravar('ajuste', est.ajuste);
   est.exibido = rumoVerdadeiro(); agendar();
 }
 $('girarE').onclick = () => girar(-0.5);
@@ -146,94 +165,120 @@ $('girarD').onclick = () => girar(0.5);
 
 /* ---------- foto da medida ---------- */
 const espera = ms => new Promise(r => setTimeout(r, ms));
-function carregarImg(src) {
-  return new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-}
-async function desenharMapa(ctx, y0, W, H, p, h) {
+const carregarImg = src => new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+const FONTE = '-apple-system, "SF Pro Display", "Segoe UI", sans-serif';
+const REDONDA = 'ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", sans-serif';
+function retangulo(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+
+async function desenharMapa(ctx, x0, y0, W, H, p, h) {
   const z = Math.min(18, Math.round(mapa.getZoom()) + 1);
   const ponto = destino(p.lat, p.lon, h, est.dist);
   const c = mapa.project(ponto, z), ox = c.x - W / 2, oy = c.y - H / 2;
+  ctx.save(); retangulo(ctx, x0, y0, W, H, 28); ctx.clip();
+  ctx.fillStyle = '#1c1c1e'; ctx.fillRect(x0, y0, W, H);
   const tiles = [];
   for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + W) / 256); tx++)
     for (let ty = Math.floor(oy / 256); ty <= Math.floor((oy + H) / 256); ty++)
-      tiles.push(carregarImg(URL_SAT.replace('{z}', z).replace('{y}', ty).replace('{x}', tx)).then(i => i && ctx.drawImage(i, tx * 256 - ox, y0 + ty * 256 - oy)));
-  ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, H); ctx.clip();
-  ctx.fillStyle = '#111'; ctx.fillRect(0, y0, W, H);
+      tiles.push(carregarImg(URL_SAT.replace('{z}', z).replace('{y}', ty).replace('{x}', tx))
+        .then(i => i && ctx.drawImage(i, x0 + tx * 256 - ox, y0 + ty * 256 - oy)));
   await Promise.all(tiles);
-  const px = ll => { const q = mapa.project(ll, z); return [q.x - ox, y0 + q.y - oy]; };
+  const px = ll => { const q = mapa.project(ll, z); return [x0 + q.x - ox, y0 + q.y - oy]; };
   const [ax, ay] = px([p.lat, p.lon]), [bx, by] = px(destino(p.lat, p.lon, h, Math.max(2000, est.dist * 1.3)));
-  ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-  ctx.fillStyle = '#4da3ff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ax, ay, 11, 0, 7); ctx.fill(); ctx.stroke();
-  for (const [cor, lw] of [['#000', 9], ['#3ddc84', 4]]) {
-    ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(W / 2, y0 + H / 2, 26, 0, 7);
-    ctx.moveTo(W / 2, y0 + H / 2 - 50); ctx.lineTo(W / 2, y0 + H / 2 - 26); ctx.moveTo(W / 2, y0 + H / 2 + 26); ctx.lineTo(W / 2, y0 + H / 2 + 50);
-    ctx.moveTo(W / 2 - 50, y0 + H / 2); ctx.lineTo(W / 2 - 26, y0 + H / 2); ctx.moveTo(W / 2 + 26, y0 + H / 2); ctx.lineTo(W / 2 + 50, y0 + H / 2);
+  ctx.lineCap = 'round';
+  for (const [cor, lw] of [['rgba(0,0,0,.35)', 10], [AMARELO, 5]]) { ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
+  ctx.fillStyle = AZUL; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(ax, ay, 13, 0, 7); ctx.fill(); ctx.stroke();
+  const cx = x0 + W / 2, cy = y0 + H / 2;
+  for (const [cor, lw] of [['rgba(0,0,0,.55)', 10], [VERDE, 4.5]]) {
+    ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(cx, cy, 24, 0, 7);
+    for (const [a, b, c2, d] of [[0, -46, 0, -26], [0, 26, 0, 46], [-46, 0, -26, 0], [26, 0, 46, 0]]) { ctx.moveTo(cx + a, cy + b); ctx.lineTo(cx + c2, cy + d); }
     ctx.stroke();
   }
-  ctx.fillStyle = '#fffc'; ctx.font = '22px system-ui, sans-serif'; ctx.fillText('Imagens © Esri, Maxar', 16, y0 + H - 16);
+  ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = `22px ${FONTE}`; ctx.textAlign = 'right';
+  ctx.fillText('Imagens © Esri, Maxar', x0 + W - 18, y0 + H - 16); ctx.textAlign = 'left';
   ctx.restore();
 }
 async function compor() {
-  const p = est.pos, h = est.exibido, v = $('video'), W = 1080;
+  const p = est.pos, h = est.exibido, v = $('video'), W = 1080, M = 36;
   const temCam = v.videoWidth > 0, box = $('cam').getBoundingClientRect();
-  const hCam = temCam ? Math.round(W * box.height / box.width) : 0, hInfo = 250, hMapa = 760;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = hCam + hInfo + hMapa;
+  const hCam = temCam ? Math.round(W * Math.min(1.1, box.height / box.width)) : 0;
+  const hInfo = 270, hMapa = 700, hRodape = 90;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = hCam + hInfo + hMapa + hRodape;
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, cv.height);
-  if (temCam) { // mesmo enquadramento da tela (cover)
+  if (temCam) {
     const s = Math.max(W / v.videoWidth, hCam / v.videoHeight), sw = W / s, sh = hCam / s;
     ctx.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, W, hCam);
-    ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 5; const cx = W / 2, cy = hCam / 2;
-    ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.moveTo(cx, cy - 80); ctx.lineTo(cx, cy - 48); ctx.moveTo(cx, cy + 48); ctx.lineTo(cx, cy + 80);
-    ctx.moveTo(cx - 80, cy); ctx.lineTo(cx - 48, cy); ctx.moveTo(cx + 48, cy); ctx.lineTo(cx + 80, cy); ctx.stroke();
+    const cx = W / 2, cy = hCam / 2;
+    ctx.lineCap = 'round';
+    for (const [cor, lw] of [['rgba(0,0,0,.45)', 7], ['#fff', 3.5]]) {
+      ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(cx, cy, 40, 0, 7);
+      for (const [a, b, c2, d] of [[0, -86, 0, -48], [0, 48, 0, 86], [-86, 0, -48, 0], [48, 0, 86, 0]]) { ctx.moveTo(cx + a, cy + b); ctx.lineTo(cx + c2, cy + d); }
+      ctx.stroke();
+    }
+    ctx.fillStyle = AMARELO; ctx.beginPath(); ctx.arc(cx, cy, 6, 0, 7); ctx.fill();
   }
-  const y = hCam;
-  ctx.fillStyle = '#fff'; ctx.font = '800 104px system-ui, sans-serif'; ctx.textBaseline = 'alphabetic';
-  const txt = formatarDist(est.dist, p.erro); ctx.fillText(txt, 40, y + 120);
-  ctx.fillStyle = '#ffb020'; ctx.font = '700 52px system-ui, sans-serif'; ctx.fillText(formatarErro(p.erro), 60 + measure(ctx, txt), y + 120);
-  ctx.fillStyle = '#d4d4d8'; ctx.font = '34px system-ui, sans-serif';
-  ctx.fillText(`Rumo ${String(Math.round(h)).padStart(3, '0')}° ${cardeal(h)} · GPS ± ${Math.round(p.erro)} m`, 40, y + 180);
-  const agora = new Date();
-  ctx.fillStyle = '#a1a1aa'; ctx.font = '30px system-ui, sans-serif';
-  ctx.fillText(`${agora.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, 40, y + 228);
-  await desenharMapa(ctx, hCam + hInfo, W, hMapa, p, h);
+  // leitura
+  const y = hCam, { num, uni } = partes(est.dist, p.erro);
+  ctx.textBaseline = 'alphabetic';
+  let x = M + 4;
+  ctx.fillStyle = 'rgba(235,235,245,.6)'; ctx.font = `500 64px ${REDONDA}`; ctx.fillText('≈', x, y + 140); x += ctx.measureText('≈ ').width;
+  ctx.fillStyle = '#fff'; ctx.font = `700 124px ${REDONDA}`; ctx.fillText(num, x, y + 140); x += ctx.measureText(num).width + 14;
+  ctx.fillStyle = 'rgba(235,235,245,.6)'; ctx.font = `600 58px ${REDONDA}`; ctx.fillText(uni, x, y + 140);
+  ctx.fillStyle = AMARELO; ctx.font = `600 40px ${FONTE}`; const e = formatarErro(p.erro); ctx.fillText(e, M + 6, y + 205);
+  const ew = ctx.measureText(e + '   ').width;
+  ctx.fillStyle = 'rgba(235,235,245,.6)'; ctx.fillText(`${cardeal(h)} ${String(Math.round(h)).padStart(3, '0')}°`, M + 6 + ew, y + 205);
+  await desenharMapa(ctx, M, hCam + hInfo, W - 2 * M, hMapa - 10, p, h);
+  // rodapé
+  const yr = hCam + hInfo + hMapa, agora = new Date();
+  ctx.fillStyle = 'rgba(235,235,245,.6)'; ctx.font = `28px ${FONTE}`;
+  ctx.fillText(`${agora.toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })}   ·   ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, M + 6, yr + 52);
+  ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(235,235,245,.35)'; ctx.font = `600 26px ${FONTE}`;
+  ctx.fillText('Telêmetro', W - M - 6, yr + 52); ctx.textAlign = 'left';
   return cv;
 }
-function measure(ctx, txt) { ctx.save(); ctx.font = '800 104px system-ui, sans-serif'; const w = ctx.measureText(txt).width; ctx.restore(); return w; }
 
 let arquivo = null;
 $('foto').onclick = async () => {
   if (!est.pos || est.exibido == null) return;
-  $('contagem').style.display = 'flex';
-  for (const n of [2, 1]) { $('contaNum').textContent = n; await espera(1000); }
-  $('contagem').style.display = 'none';
+  const cont = $('contagem');
+  cont.classList.add('on');
+  for (const n of [2, 1]) { $('contaNum').outerHTML = `<span id="contaNum">${n}</span>`; await espera(1000); }
+  cont.classList.remove('on');
+  const flash = $('flash'); flash.style.transition = 'none'; flash.style.opacity = 0.85;
+  requestAnimationFrame(() => { flash.style.transition = 'opacity .35s'; flash.style.opacity = 0; });
   const cv = await compor();
-  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const a = new Date(), d2 = n => String(n).padStart(2, '0');
   arquivo = new File([blob], `telemetro-${a.getFullYear()}${d2(a.getMonth() + 1)}${d2(a.getDate())}-${d2(a.getHours())}${d2(a.getMinutes())}${d2(a.getSeconds())}.jpg`, { type: 'image/jpeg' });
   $('imgResultado').src = URL.createObjectURL(blob);
-  $('resultado').style.display = 'flex';
+  $('resultado').classList.add('on');
 };
 $('btSalvar').onclick = async () => {
   if (!arquivo) return;
   if (navigator.canShare?.({ files: [arquivo] })) { try { await navigator.share({ files: [arquivo] }); } catch {} return; }
   const l = document.createElement('a'); l.href = URL.createObjectURL(arquivo); l.download = arquivo.name; l.click();
 };
-$('btFechar').onclick = () => { $('resultado').style.display = 'none'; };
+$('btFechar').onclick = () => $('resultado').classList.remove('on');
 
 /* ---------- início ---------- */
-$('ajuda').onclick = () => { $('comoFunciona').style.display = 'flex'; };
-$('btFecharAjuda').onclick = () => { $('comoFunciona').style.display = 'none'; };
-$('btComecar').onclick = async () => {
-  const s = pedirSensores();      // no iPhone isso precisa vir direto do toque
-  $('inicio').style.display = 'none';
+$('ajuda').onclick = () => $('comoUsar').classList.add('on');
+$('btEntendi').onclick = () => $('comoUsar').classList.remove('on');
+async function comecar() {
+  const s = pedirSensores();     // no iPhone isso precisa vir direto do toque
+  gravar('visto', true);
+  $('boasVindas').classList.remove('on'); $('rapido').classList.remove('on');
   await s; ligarCamera(); ligarGPS();
   try { await navigator.wakeLock?.request('screen'); } catch {}
   mapa.invalidateSize(); agendar();
-};
+}
+$('btComecar').onclick = comecar;
+$('btRapido').onclick = comecar;
+$(ler('visto', false) ? 'rapido' : 'boasVindas').classList.add('on');
+
 addEventListener('keydown', e => { // computador: setas giram a "bússola"
   if (est.temBussola || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   est.bruto = normDeg((est.bruto ?? 90) + (e.key === 'ArrowRight' ? 2 : -2)); atualizarRumo();
 });
-if (SIM) { est.bruto = 90; }
+if (SIM) est.bruto = 90;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+agendar();

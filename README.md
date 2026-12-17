@@ -2,7 +2,7 @@
 
 Web app para iPhone que estima a distância até o que você vê. Você aponta a câmera, arrasta a régua até o marcador ficar em cima do objeto no mapa de satélite e lê a distância.
 
-**Abrir:** https://vetor-solutions.github.io/telemetro/
+**Abrir:** https://vetorsolutions.dev.br/telemetro/ (publicado em `public/telemetro/` do site da Vetor; o endereço antigo do GitHub redireciona para lá)
 
 ## Instalar no iPhone
 1. Abra o link no **Safari**.
