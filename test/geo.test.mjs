@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { distancia, rumo, destino, angDiff, normDeg, desvioLateral, meiaLarguraCone,
   metrosPorPixel, erroDistanciaMapa, suavizarRumo, formatarDist, formatarErro, cardeal,
-  moverRegua, mediaGPS, zonaMorta } from '../geo.js';
+  moverRegua, mediaGPS, zonaMorta, elevacaoCamera, ondeBate, anguloPara, faixaInclinacao } from '../geo.js';
 import { declinacao } from '../declinacao.js';
 
 test('declinação magnética em Três Corações ≈ −22,6° (WMM-2025)', () => {
@@ -82,6 +82,41 @@ test('zona morta segura o rumo no tripé', () => {
   assert.equal(zonaMorta(100, 100.4), 100);
   assert.equal(zonaMorta(100, 101), 101);
   assert.equal(zonaMorta(359.8, 0.2), 359.8);
+});
+
+const plano = Array.from({ length: 101 }, (_, i) => ({ d: i * 30, z: 870 }));
+
+test('inclinação: em pé = 0°, deitado = −90°, inclinado para baixo = negativo', () => {
+  perto(elevacaoCamera(90, 0), 0, 1e-9);
+  perto(elevacaoCamera(0, 0), -90, 1e-9);
+  perto(elevacaoCamera(88, 0), -2, 1e-9);
+  perto(elevacaoCamera(93, 0), 3, 1e-9);
+});
+
+test('terreno plano: 6 m de altura e 2,29° para baixo ≈ 150 m', () => {
+  perto(ondeBate(plano, 876, -2.2906), 150, 1);
+});
+
+test('mirando no horizonte ou acima: infinito', () => {
+  assert.equal(ondeBate(plano, 876, 0), Infinity);
+  assert.equal(ondeBate(plano, 876, 1), Infinity);
+});
+
+test('morro na frente: a visada para no morro', () => {
+  const morro = plano.map(p => ({ d: p.d, z: p.d >= 600 ? 870 + (p.d - 600) * 0.2 : 870 }));
+  const d = ondeBate(morro, 876, -0.2);       // no plano iria a ~1,7 km
+  assert.ok(d > 600 && d < 700, `bateu em ${d}`);
+});
+
+test('anguloPara é o inverso de ondeBate', () => {
+  for (const d of [80, 150, 420, 900]) perto(ondeBate(plano, 876, anguloPara(plano, 876, d)), d, 0.5);
+});
+
+test('faixa honesta cresce com a distância', () => {
+  const f150 = faixaInclinacao(plano, 876, anguloPara(plano, 876, 150), 0.2);
+  const f500 = faixaInclinacao(plano, 876, anguloPara(plano, 876, 500), 0.2);
+  assert.ok(f150.max - f150.min < 30, `150 m: ${f150.min}–${f150.max}`);
+  assert.ok(f500.max - f500.min > 200, `500 m: ${f500.min}–${f500.max}`);
 });
 
 test('formatação honesta', () => {

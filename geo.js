@@ -99,6 +99,63 @@ export function zonaMorta(exibido, novo, limite = 0.6) {
   return Math.abs(angDiff(exibido, novo)) > limite ? novo : exibido;
 }
 
+/* ---------- inclinação e relevo ---------- */
+
+/**
+ * Ângulo da câmera traseira acima (+) ou abaixo (−) do horizonte, em graus,
+ * a partir de beta e gamma do DeviceOrientation. Em pé = 0°, deitado de tela para cima = −90°.
+ */
+export function elevacaoCamera(beta, gamma) {
+  return deg(Math.asin(Math.max(-1, Math.min(1, -Math.cos(rad(beta)) * Math.cos(rad(gamma))))));
+}
+
+/** Quanto o chão "cai" a uma distância, pela curvatura da Terra, já descontada a refração (k = 0,13) */
+export function quedaCurvatura(d) { return (d * d) / (2 * R_TERRA) * (1 - 0.13); }
+
+/** Altitude do chão a uma distância d, interpolando o perfil [{d, z}] ordenado */
+export function chaoEm(perfil, d) {
+  if (d <= perfil[0].d) return perfil[0].z;
+  for (let i = 1; i < perfil.length; i++) {
+    if (d <= perfil[i].d) {
+      const a = perfil[i - 1], b = perfil[i], t = (d - a.d) / (b.d - a.d);
+      return a.z + t * (b.z - a.z);
+    }
+  }
+  return perfil[perfil.length - 1].z;
+}
+
+/**
+ * Onde a linha de visada bate no chão.
+ * perfil: altitudes do terreno ao longo do rumo [{d, z}] (d em m, começa em 0)
+ * olho: altitude dos olhos (m); angulo: elevação da câmera (graus, negativo = abaixo do horizonte)
+ * Retorna a distância em metros, ou Infinity se não bater dentro do perfil.
+ */
+export function ondeBate(perfil, olho, angulo) {
+  const t = Math.tan(rad(angulo)), fim = perfil[perfil.length - 1].d, passo = 5;
+  const folga = d => olho + d * t - quedaCurvatura(d) - chaoEm(perfil, d);
+  let dAnt = 0, fAnt = folga(0);
+  if (fAnt <= 0) return 0;
+  for (let d = passo; d <= fim; d += passo) {
+    const f = folga(d);
+    if (f <= 0) return dAnt + (d - dAnt) * fAnt / (fAnt - f);
+    dAnt = d; fAnt = f;
+  }
+  return Infinity;
+}
+
+/** Ângulo que faria a visada bater no chão exatamente à distância d (para calibrar pelo mapa) */
+export function anguloPara(perfil, olho, d) {
+  return deg(Math.atan2(chaoEm(perfil, d) + quedaCurvatura(d) - olho, d));
+}
+
+/** Distância estimada e faixa provável para um erro de ±erroAng graus no sensor */
+export function faixaInclinacao(perfil, olho, angulo, erroAng) {
+  const d = ondeBate(perfil, olho, angulo);
+  const perto = ondeBate(perfil, olho, angulo - erroAng);
+  const longe = ondeBate(perfil, olho, angulo + erroAng);
+  return { d, min: Math.min(perto, d), max: Math.max(longe, d) };
+}
+
 /** Rumo cardeal curto em pt-BR */
 export function cardeal(g) {
   const n = ['N', 'NNE', 'NE', 'ENE', 'L', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];

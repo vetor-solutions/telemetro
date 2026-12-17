@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Telêmetro</title>
-<meta name="description" content="A distância do que você vê: aponte a câmera, leve o marcador até o objeto no mapa de satélite e leia a distância.">
+<meta name="description" content="A distância do que você vê: aponte a câmera e leia a distância, pela inclinação do celular e pelo mapa de satélite.">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,8 +15,8 @@
 <link rel="icon" type="image/png" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:title" content="Telêmetro">
-<meta property="og:description" content="A distância do que você vê. Câmera, bússola e mapa de satélite.">
-<meta property="og:image" content="https://vetorsolutions.dev.br/telemetro/og-telemetro-v2.png">
+<meta property="og:description" content="A distância do que você vê. Câmera, inclinação, bússola e mapa de satélite.">
+<meta property="og:image" content="https://vetorsolutions.dev.br/telemetro/og-telemetro-v3.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:url" content="https://vetorsolutions.dev.br/telemetro/">
@@ -23,102 +24,122 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
+/* Paleta: materiais e cores de sistema do iOS (como Mapas e Bússola). Claro ou escuro, conforme o iPhone. */
 :root{
-  --amarelo:#ffd60a;--verde:#30d158;--azul:#0a84ff;
-  --rotulo:#fff;--rotulo2:rgba(235,235,245,.6);--rotulo3:rgba(235,235,245,.3);
-  --fundo2:#1c1c1e;--preench:rgba(118,118,128,.24);--sep:rgba(84,84,88,.6);
-  --vidro:rgba(28,28,30,.72);
+  --acento:#007aff;--pino:#ff3b30;--bom:#34c759;--atencao:#ff9500;
+  --rotulo:#000;--rotulo2:rgba(60,60,67,.6);--rotulo3:rgba(60,60,67,.3);
+  --painel:rgba(255,255,255,.8);--preench:rgba(120,120,128,.14);--preench2:rgba(120,120,128,.2);
+  --fundoTela:#f2f2f7;--cartao:#fff;--linhaSep:rgba(60,60,67,.18);
+  --botaoTexto:#fff;--sombraPainel:0 -8px 30px rgba(0,0,0,.18);
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
   --redonda:ui-rounded,"SF Pro Rounded",-apple-system,"Segoe UI",sans-serif;
-  --sheet:calc(46dvh + env(safe-area-inset-bottom));
+  --sheet:calc(44dvh + env(safe-area-inset-bottom));
 }
+@media (prefers-color-scheme:dark){:root{
+  --acento:#0a84ff;--pino:#ff453a;--bom:#30d158;--atencao:#ff9f0a;
+  --rotulo:#fff;--rotulo2:rgba(235,235,245,.6);--rotulo3:rgba(235,235,245,.3);
+  --painel:rgba(30,30,32,.8);--preench:rgba(118,118,128,.24);--preench2:rgba(118,118,128,.32);
+  --fundoTela:#000;--cartao:#1c1c1e;--linhaSep:rgba(84,84,88,.6);--sombraPainel:0 -8px 30px rgba(0,0,0,.5);
+}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;height:100%;background:#000;color:var(--rotulo);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden;overscroll-behavior:none;touch-action:none}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
 svg{display:block}
-.vidro{background:var(--vidro);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
 .toque{transition:transform .15s cubic-bezier(.3,.7,.4,1),opacity .15s}
-.toque:active{transform:scale(.92);opacity:.75}
+.toque:active{transform:scale(.93);opacity:.7}
+.vidroEscuro{background:rgba(0,0,0,.38);color:#fff;-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%)}
 
 /* ---------- câmera ---------- */
-#cam{position:fixed;left:0;right:0;top:0;bottom:calc(var(--sheet) - 30px);background:#000;overflow:hidden}
+#cam{position:fixed;left:0;right:0;top:0;bottom:calc(var(--sheet) - 28px);background:#000;overflow:hidden}
 #cam video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s}
 #cam video.viva{opacity:1}
-#semCam{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--rotulo2);font-size:15px;text-align:center;padding:0 40px}
-#semCam svg{opacity:.5}
-#retic{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;pointer-events:none;filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}
+#semCam{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:rgba(235,235,245,.6);font-size:15px;text-align:center;padding:0 40px}
+#retic{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;pointer-events:none;filter:drop-shadow(0 0 1.5px rgba(0,0,0,.7))}
 .topo{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 16px 0;display:flex;justify-content:space-between;align-items:center}
-.capsula{height:34px;border-radius:17px;padding:0 13px 0 11px;display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;letter-spacing:-.1px}
-.capsula svg{flex:none}
-#gps.bom svg{color:var(--verde)} #gps.medio svg{color:var(--amarelo)}
+.capsula{height:34px;border-radius:17px;padding:0 13px 0 11px;display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;letter-spacing:-.1px;font-variant-numeric:tabular-nums}
+#gps svg{color:rgba(255,255,255,.7)} #gps.bom svg{color:#30d158} #gps.medio svg{color:#ff9f0a}
 #ajuda{width:34px;height:34px;padding:0;justify-content:center}
-#rumo{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);font-family:var(--redonda);font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;padding:0 14px;opacity:0;transition:opacity .4s}
-#rumo.on{opacity:1}
-
-/* ---------- painel ---------- */
-#painel{position:fixed;left:0;right:0;bottom:0;height:var(--sheet);border-radius:30px 30px 0 0;padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;gap:12px;box-shadow:0 -1px 0 rgba(255,255,255,.06) inset}
-#painel::before{content:"";width:36px;height:5px;border-radius:3px;background:var(--rotulo3);margin:0 auto -4px;flex:none}
-.leitura{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:0 4px}
-#dist{font-family:var(--redonda);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-1.5px;line-height:1;white-space:nowrap}
-#dist .aprox{font-size:30px;font-weight:500;color:var(--rotulo2);margin-right:4px;letter-spacing:0}
-#dist .num{font-size:54px}
-#dist .uni{font-size:26px;font-weight:600;color:var(--rotulo2);margin-left:5px;letter-spacing:0}
-#dist .espera{font-size:22px;font-weight:600;color:var(--rotulo2);letter-spacing:-.2px}
-#sub{margin-top:6px;font-size:15px;color:var(--rotulo2);font-variant-numeric:tabular-nums;display:flex;gap:6px;align-items:center}
-#erro{color:var(--amarelo);font-weight:600}
-#foto{width:66px;height:66px;border-radius:50%;border:3.5px solid #fff;flex:none;display:grid;place-items:center}
+#leituraCam{position:absolute;left:16px;bottom:44px;font-family:var(--redonda);opacity:0;transition:opacity .4s}
+#leituraCam.on{opacity:1}
+#foto{position:absolute;right:16px;bottom:38px;width:68px;height:68px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center;box-shadow:0 2px 12px rgba(0,0,0,.35)}
 #foto::after{content:"";width:52px;height:52px;border-radius:50%;background:#fff;transition:transform .12s}
-#foto:active::after{transform:scale(.88)}
+#foto:active::after{transform:scale(.86)}
 #foto:disabled{opacity:.35}
 
-#cartao{position:relative;flex:1;min-height:0;border-radius:20px;overflow:hidden;background:var(--fundo2);box-shadow:0 0 0 .5px rgba(255,255,255,.08)}
-#mapa{position:absolute;inset:0;background:var(--fundo2)}
-.leaflet-container{background:var(--fundo2);font-family:var(--sans)}
-.leaflet-control-attribution{background:rgba(0,0,0,.35)!important;color:rgba(255,255,255,.55)!important;font-size:9px;border-radius:6px 0 0 0;padding:1px 6px!important}
-.leaflet-control-attribution a{color:inherit!important}
-.marca{display:inline-block;transform:translate(-50%,-50%);font:600 11px/1 var(--redonda);color:#fff;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:4px 7px;border-radius:9px;white-space:nowrap}
-.girar{position:absolute;bottom:12px;z-index:500;width:40px;height:40px;border-radius:50%;display:grid;place-items:center}
-#girarE{left:12px} #girarD{right:12px}
+/* ---------- painel ---------- */
+#painel{position:fixed;left:0;right:0;bottom:0;height:var(--sheet);border-radius:28px 28px 0 0;padding:8px 16px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;gap:12px;
+  background:var(--painel);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);box-shadow:var(--sombraPainel)}
+#painel::before{content:"";width:36px;height:5px;border-radius:3px;background:var(--rotulo3);margin:0 auto -2px;flex:none}
+.leitura{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex:none;padding:0 4px}
+#dist{font-family:var(--redonda);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-1.5px;line-height:1;white-space:nowrap}
+#dist .aprox{font-size:28px;font-weight:500;color:var(--rotulo2);margin-right:3px;letter-spacing:0}
+#dist .num{font-size:52px}
+#dist .uni{font-size:24px;font-weight:600;color:var(--rotulo2);margin-left:5px;letter-spacing:0}
+#dist .espera{font-size:20px;font-weight:600;color:var(--rotulo2);letter-spacing:-.2px}
+#sub{margin-top:6px;font-size:15px;color:var(--rotulo2);font-variant-numeric:tabular-nums;min-height:18px}
+#sub b{color:var(--acento);font-weight:600}
+#modo{flex:none;display:flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:15px;background:var(--preench);font-size:13px;font-weight:600;color:var(--rotulo2);margin-bottom:4px}
+#modo svg{color:var(--acento)}
 
-#regua{position:relative;height:54px;flex:none;border-radius:16px;background:var(--preench);overflow:hidden;touch-action:none;cursor:ew-resize;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
-#riscos{position:absolute;inset:0;
-  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 1.5px,transparent 1.5px 80px),repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 1px,transparent 1px 10px);
-  background-size:auto 26px,auto 14px;background-repeat:repeat-x;background-position:0 center,0 center}
-#agulha{position:absolute;left:50%;top:8px;bottom:8px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--amarelo);box-shadow:0 0 10px rgba(255,214,10,.5)}
-#dicaRegua{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--rotulo);pointer-events:none;transition:opacity .4s;text-shadow:0 1px 6px #000}
-#dicaRegua span{background:rgba(0,0,0,.45);padding:5px 12px;border-radius:12px}
+#cartao{position:relative;flex:1;min-height:0;border-radius:18px;overflow:hidden;background:var(--cartao)}
+#mapa{position:absolute;inset:0;background:var(--cartao)}
+.leaflet-container{background:var(--cartao);font-family:var(--sans)}
+.leaflet-control-attribution{background:rgba(0,0,0,.3)!important;color:rgba(255,255,255,.7)!important;font-size:9px;border-radius:6px 0 0 0;padding:1px 6px!important}
+.leaflet-control-attribution a{color:inherit!important}
+.marca{display:inline-block;transform:translate(-50%,-50%);font:600 11px/1 var(--redonda);color:#000;background:rgba(255,255,255,.9);padding:4px 7px;border-radius:9px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.girar{position:absolute;bottom:10px;z-index:500;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.9);color:#000;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+#girarE{left:10px} #girarD{right:10px}
+
+#regua{position:relative;height:52px;flex:none;border-radius:14px;background:var(--preench);overflow:hidden;touch-action:none;cursor:ew-resize;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}
+#riscos{position:absolute;inset:0;color:var(--rotulo);
+  background-image:repeating-linear-gradient(90deg,var(--rotulo2) 0 1.5px,transparent 1.5px 80px),repeating-linear-gradient(90deg,var(--rotulo3) 0 1px,transparent 1px 10px);
+  background-size:auto 24px,auto 13px;background-repeat:repeat-x;background-position:0 center,0 center}
+#agulha{position:absolute;left:50%;top:7px;bottom:7px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--acento)}
+#dicaRegua{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;pointer-events:none;transition:opacity .4s}
+#dicaRegua span{background:var(--cartao);color:var(--rotulo);padding:5px 12px;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.15)}
 
 /* ---------- telas ---------- */
-.tela{position:fixed;inset:0;z-index:3000;display:none;flex-direction:column;background:#000;padding:calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 20px);overflow:auto;animation:entra .35s cubic-bezier(.2,.8,.2,1)}
+.tela{position:fixed;inset:0;z-index:3000;display:none;flex-direction:column;background:var(--fundoTela);padding:calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 20px);overflow:auto;animation:entra .35s cubic-bezier(.2,.8,.2,1)}
 @keyframes entra{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .tela.on{display:flex}
-.boasvindas{flex:1;display:flex;flex-direction:column;justify-content:center;max-width:440px;margin:0 auto;width:100%}
-.icone-app{width:92px;height:92px;border-radius:21px;box-shadow:0 10px 30px rgba(0,0,0,.6),0 0 0 .5px rgba(255,255,255,.12);margin:0 auto 22px}
-.tela h1{font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.6px;text-align:center;margin:0 0 34px}
-.item{display:flex;gap:16px;align-items:flex-start;margin-bottom:26px}
-.item svg{flex:none;color:var(--amarelo);margin-top:2px}
+.miolo{flex:1;display:flex;flex-direction:column;justify-content:center;max-width:440px;margin:0 auto;width:100%}
+.icone-app{width:92px;height:92px;border-radius:21px;box-shadow:0 8px 24px rgba(0,0,0,.25);margin:0 auto 22px}
+.tela h1{font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.6px;text-align:center;margin:0 0 32px}
+.item{display:flex;gap:16px;align-items:flex-start;margin-bottom:24px}
+.item svg{flex:none;color:var(--acento);margin-top:2px}
 .item b{display:block;font-size:17px;font-weight:600;margin-bottom:3px;letter-spacing:-.2px}
 .item span{font-size:15px;line-height:1.38;color:var(--rotulo2)}
 .nota{font-size:13px;line-height:1.4;color:var(--rotulo2);text-align:center;margin:4px auto 16px;max-width:320px}
-.primario{width:100%;max-width:440px;margin:0 auto;height:54px;border-radius:15px;background:var(--amarelo);color:#000;font-size:17px;font-weight:600;flex:none}
-#rapido .boasvindas{align-items:center;text-align:center}
+.primario{width:100%;max-width:440px;margin:0 auto;height:52px;border-radius:14px;background:var(--acento);color:#fff;font-size:17px;font-weight:600;flex:none}
+#rapido .miolo{align-items:center;text-align:center}
 #rapido h1{margin-bottom:8px}
 #rapido p{color:var(--rotulo2);font-size:16px;margin:0}
+.grupo{background:var(--cartao);border-radius:12px;padding:4px 16px;margin:0 0 8px}
+.linhaAjuste{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px}
+.linhaAjuste b{font-size:17px;font-weight:400}
+.linhaAjuste small{display:block;font-size:13px;color:var(--rotulo2);margin-top:2px}
+.passo{display:flex;align-items:center;background:var(--preench2);border-radius:9px;height:34px}
+.passo button{width:46px;height:34px;font-size:22px;font-weight:400;color:var(--rotulo)}
+.passo span{min-width:62px;text-align:center;font:600 16px var(--redonda);font-variant-numeric:tabular-nums;border-left:1px solid var(--linhaSep);border-right:1px solid var(--linhaSep);line-height:22px}
+.legenda{font-size:13px;color:var(--rotulo2);margin:0 16px 26px;line-height:1.4}
+.tituloGrupo{font-size:13px;color:var(--rotulo2);text-transform:uppercase;margin:0 16px 7px;letter-spacing:.2px}
+#comoUsar h1{text-align:left;margin-bottom:22px}
+#comoUsar .miolo{justify-content:flex-start}
 
 #contagem{position:fixed;inset:0;z-index:2500;display:none;align-items:center;justify-content:center;pointer-events:none}
 #contagem.on{display:flex}
 #contagem .anel{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;font:700 76px/1 var(--redonda)}
 #contagem .anel span{animation:pulso 1s ease-out}
 @keyframes pulso{from{transform:scale(1.35);opacity:0}30%{opacity:1}to{transform:scale(1)}}
-#flash{position:fixed;inset:0;z-index:2600;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
+#flash{position:fixed;inset:0;z-index:2600;background:#fff;opacity:0;pointer-events:none}
 
-#resultado{padding-left:16px;padding-right:16px;gap:16px;justify-content:center}
-#resultado img{display:block;width:100%;max-width:520px;max-height:calc(100dvh - 190px);object-fit:contain;margin:0 auto;border-radius:14px;box-shadow:0 0 0 .5px rgba(255,255,255,.12)}
+#resultado{padding-left:16px;padding-right:16px;gap:16px;justify-content:center;background:#000}
+#resultado img{display:block;width:100%;max-width:520px;max-height:calc(100dvh - 190px);object-fit:contain;margin:0 auto;border-radius:14px}
 #resultado .bts{display:flex;gap:12px;width:100%;max-width:520px;margin:0 auto}
-#resultado .bts button{flex:1;height:52px;border-radius:15px;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
-#btFechar{background:var(--preench)}
-#btSalvar{background:#fff;color:#000}
+#resultado .bts button{flex:1;height:52px;border-radius:14px;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
+#btFechar{background:rgba(118,118,128,.3);color:#fff}
+#btSalvar{background:#0a84ff;color:#fff}
 </style>
 </head>
 <body>
@@ -128,40 +149,41 @@ svg{display:block}
   <svg id="retic" viewBox="0 0 84 84" fill="none" stroke="#fff" stroke-linecap="round">
     <circle cx="42" cy="42" r="17" stroke-width="1.6"/>
     <path d="M42 6v18M42 60v18M6 42h18M60 42h18" stroke-width="1.6"/>
-    <circle cx="42" cy="42" r="2.6" fill="#ffd60a" stroke="none"/>
+    <circle cx="42" cy="42" r="3" fill="#ff3b30" stroke="#fff" stroke-width="1"/>
   </svg>
   <div class="topo">
-    <div class="capsula vidro" id="gps"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 2.6 2.9 10.3c-.9.4-.8 1.7.2 1.9l7.2 1.5 1.5 7.2c.2 1 1.5 1.1 1.9.2l7.7-18.5c.3-.6-.3-1.2-1-.9z"/></svg><span>Procurando GPS…</span></div>
-    <button class="capsula vidro toque" id="ajuda" aria-label="Como usar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/></svg></button>
+    <div class="capsula vidroEscuro" id="gps"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 2.6 2.9 10.3c-.9.4-.8 1.7.2 1.9l7.2 1.5 1.5 7.2c.2 1 1.5 1.1 1.9.2l7.7-18.5c.3-.6-.3-1.2-1-.9z"/></svg><span>Procurando GPS…</span></div>
+    <button class="capsula vidroEscuro toque" id="ajuda" aria-label="Ajustes e ajuda"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
-  <div class="capsula vidro" id="rumo"></div>
+  <div class="capsula vidroEscuro" id="leituraCam"></div>
+  <button id="foto" class="toque" aria-label="Fotografar a medida" disabled></button>
 </div>
 
-<div id="painel" class="vidro">
+<div id="painel">
   <div class="leitura">
     <div>
       <div id="dist"><span class="espera">Aguardando bússola e GPS</span></div>
       <div id="sub"></div>
     </div>
-    <button id="foto" class="toque" aria-label="Fotografar a medida" disabled></button>
+    <div id="modo"></div>
   </div>
   <div id="cartao">
     <div id="mapa"></div>
-    <button class="girar vidro toque" id="girarE" aria-label="Girar a linha para a esquerda"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.5v5h5"/></svg></button>
-    <button class="girar vidro toque" id="girarD" aria-label="Girar a linha para a direita"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg></button>
+    <button class="girar toque" id="girarE" aria-label="Girar a linha para a esquerda"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.5v5h5"/></svg></button>
+    <button class="girar toque" id="girarD" aria-label="Girar a linha para a direita"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg></button>
   </div>
-  <div id="regua"><div id="riscos"></div><div id="agulha"></div><div id="dicaRegua"><span>Arraste para medir</span></div></div>
+  <div id="regua"><div id="riscos"></div><div id="agulha"></div><div id="dicaRegua"><span>Arraste para ajustar</span></div></div>
 </div>
 
 <!-- primeira vez -->
 <section class="tela" id="boasVindas">
-  <div class="boasvindas">
+  <div class="miolo">
     <img class="icone-app" src="icon-512.png" alt="">
     <h1>Bem-vindo ao<br>Telêmetro</h1>
     <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3.2"/></svg>
-      <div><b>Aponte</b><span>Mire o centro da câmera no objeto. Num tripé, a leitura fica firme.</span></div></div>
+      <div><b>Mire na base</b><span>Aponte o centro da câmera para onde o objeto toca o chão. A distância sai da inclinação do celular.</span></div></div>
     <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v4M10 7v3M14 7v4M18 7v3"/></svg>
-      <div><b>Arraste a régua</b><span>Leve o marcador até o objeto no mapa de satélite. A distância aparece na hora.</span></div></div>
+      <div><b>Confira no mapa</b><span>O pino vermelho mostra onde você está mirando. Se precisar, arraste a régua até ele ficar em cima do objeto.</span></div></div>
     <div class="item"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></svg>
       <div><b>Registre</b><span>O botão branco fotografa a medida 2 segundos depois do toque, sem tremer.</span></div></div>
   </div>
@@ -171,7 +193,7 @@ svg{display:block}
 
 <!-- próximas vezes (o iPhone exige um toque para liberar a bússola) -->
 <section class="tela" id="rapido">
-  <div class="boasvindas">
+  <div class="miolo">
     <img class="icone-app" src="icon-512.png" alt="">
     <h1>Telêmetro</h1>
     <p>A distância do que você vê.</p>
@@ -180,19 +202,31 @@ svg{display:block}
 </section>
 
 <section class="tela" id="comoUsar">
-  <div class="boasvindas">
-    <h1>Como usar</h1>
-    <div class="item"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.5v5h5"/></svg>
-      <div><b>A linha passou do lado?</b><span>Toque nas setas do mapa até ela passar em cima do objeto. Cada toque gira meio grau, e o ajuste fica guardado para este lugar.</span></div></div>
-    <div class="item"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 2.6 2.9 10.3c-.9.4-.8 1.7.2 1.9l7.2 1.5 1.5 7.2c.2 1 1.5 1.1 1.9.2l7.7-18.5c.3-.6-.3-1.2-1-.9z"/></svg>
-      <div><b>De onde vem o ±</b><span>Da precisão do GPS. Parado, o app faz a média das leituras e ela melhora sozinha.</span></div></div>
-    <div class="item"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v6M12 16.5v.5"/></svg>
-      <div><b>O que fica com você</b><span>Escolher o objeto certo no mapa. Confira telhados, ruas e árvores na foto de satélite. Perto de metal, a bússola pode desviar.</span></div></div>
+  <div class="miolo">
+    <h1>Ajustes</h1>
+    <div class="tituloGrupo">Onde está o celular</div>
+    <div class="grupo"><div class="linhaAjuste">
+      <div><b>Altura do chão</b><small>Térreo 1,5 m · cada andar soma uns 3 m</small></div>
+      <div class="passo"><button id="altMenos" aria-label="Diminuir">−</button><span id="altValor">1,5 m</span><button id="altMais" aria-label="Aumentar">+</button></div>
+    </div></div>
+    <p class="legenda">Conte do chão da rua até a câmera. Essa altura é a base do cálculo pela inclinação.</p>
+
+    <div class="tituloGrupo">Como funciona</div>
+    <div class="item"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M4 9l16 9"/><circle cx="4" cy="9" r="1.6" fill="currentColor"/></svg>
+      <div><b>Inclinação</b><span>Quanto mais você abaixa o celular, mais perto bate a visada. O app soma a sua altura ao relevo do terreno, então morros entram na conta. Mirando no horizonte, a distância é ∞.</span></div></div>
+    <div class="item"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="1"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M9 16h2M13 16h2"/></svg>
+      <div><b>Paredes e prédios</b><span>O celular não enxerga a parede: ele calcula onde a visada bate no chão. Mire sempre na base do objeto. Mirando no alto da parede, a distância sai maior.</span></div></div>
+    <div class="item"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v4M10 7v3M14 7v4M18 7v3"/></svg>
+      <div><b>A régua ensina o app</b><span>Quando você arrasta a régua até o pino ficar no objeto certo, o app aprende o desvio do sensor e passa a acertar melhor neste lugar.</span></div></div>
+    <div class="item"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3.5v5h5"/></svg>
+      <div><b>A linha passou do lado?</b><span>Toque nas setas do mapa. Cada toque gira meio grau, e o ajuste fica guardado para este lugar.</span></div></div>
+    <div class="item"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v6M12 16.5v.5"/></svg>
+      <div><b>Precisão</b><span>De perto é boa: a 150 m, uns ±10 m. De longe o ângulo fica pequeno e o app mostra uma faixa. Nesse caso, confie no mapa.</span></div></div>
   </div>
-  <button class="primario toque" id="btEntendi">Entendi</button>
+  <button class="primario toque" id="btEntendi">Pronto</button>
 </section>
 
-<div id="contagem"><div class="anel vidro"><span id="contaNum"></span></div></div>
+<div id="contagem"><div class="anel vidroEscuro"><span id="contaNum"></span></div></div>
 <div id="flash"></div>
 
 <section class="tela" id="resultado">
