@@ -1,246 +1,239 @@
-import { distancia, rumo, destino, angDiff, normDeg, desvioLateral, erroDistanciaMapa,
-  suavizarRumo, formatarDist, formatarErro, cardeal } from './geo.js';
+import { distancia, destino, angDiff, normDeg, suavizarRumo, formatarDist, formatarErro, cardeal,
+  moverRegua, mediaGPS, zonaMorta } from './geo.js';
+import { declinacao } from './declinacao.js';
 
 const $ = id => document.getElementById(id);
-const ERRO_CAL = 4, ERRO_SEM_CAL = 20, ALCANCE = 2000, MARCAS = [100, 250, 500, 1000, 1500];
-const CENTRO_PADRAO = [-21.6947, -45.2553]; // Três Corações
+const MARCAS = [100, 250, 500, 1000, 1500];
+const SIM = new URLSearchParams(location.search).has('sim'); // teste no computador
+const ler = (k, v) => { try { return JSON.parse(localStorage.getItem(k)) ?? v; } catch { return v; } };
 
 const est = {
-  gps: null,                       // {lat, lon, acc}
-  fixa: JSON.parse(localStorage.getItem('posFixa') || 'null'),
-  cal: JSON.parse(localStorage.getItem('calibracao') || 'null'),
-  bruto: null,                     // rumo da bússola, suavizado
-  temSensor: false,
-  travado: false, rumoTravado: null,
-  modo: 'normal',                  // normal | posicao | cal1 | cal2
-  brutoMarcado: null,
-  alvo: null,
-  inclinacao: null,
+  leituras: [],            // GPS com o celular parado
+  pos: null,               // {lat, lon, erro}
+  bruto: null,             // rumo magnético suavizado
+  exibido: null,           // rumo verdadeiro mostrado (com zona morta)
+  temBussola: false,
+  dist: ler('dist', 500),
+  ajuste: ler('ajuste', null), // {graus, lat, lon}
 };
 
-/* ---------- posição e rumo ---------- */
-function posicao() {
-  if (est.fixa) return { lat: est.fixa.lat, lon: est.fixa.lon, erro: 3, fonte: 'fixa' };
-  if (est.gps) return { lat: est.gps.lat, lon: est.gps.lon, erro: est.gps.acc, fonte: 'gps' };
-  return null;
+/* ---------- rumo ---------- */
+function ajusteAqui() {
+  const a = est.ajuste, p = est.pos;
+  if (!a) return 0;
+  if (p && distancia(p.lat, p.lon, a.lat, a.lon) > 500) return 0; // ajuste feito em outro lugar
+  return a.graus;
 }
-function calValida() {
-  const p = posicao();
-  if (!est.cal) return false;
-  if (!p) return true;
-  return distancia(p.lat, p.lon, est.cal.lat, est.cal.lon) < 500;
-}
-function rumoAtual() {
-  if (est.travado) return est.rumoTravado;
+function rumoVerdadeiro() {
   if (est.bruto == null) return null;
-  return normDeg(est.bruto + (calValida() ? est.cal.offset : 0));
+  const d = est.pos ? declinacao(est.pos.lat, est.pos.lon) : 0;
+  return normDeg(est.bruto + d + ajusteAqui());
 }
-const erroRumo = () => (calValida() ? ERRO_CAL : ERRO_SEM_CAL);
+function atualizarRumo() {
+  const r = rumoVerdadeiro();
+  est.exibido = r == null ? null : zonaMorta(est.exibido, r, 0.6);
+  agendar();
+}
 
 /* ---------- sensores ---------- */
 function rumoCameraPorMatriz(a, b, g) {
-  // direção para onde aponta a traseira do aparelho (câmera), projetada no plano horizontal
   const r = Math.PI / 180, x = b * r, y = g * r, z = a * r;
   const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
-  const vx = -cZ * sY - sZ * sX * cY, vy = -sZ * sY + cZ * sX * cY;
-  return normDeg(Math.atan2(vx, vy) * 180 / Math.PI);
+  return normDeg(Math.atan2(-cZ * sY - sZ * sX * cY, -sZ * sY + cZ * sX * cY) * 180 / Math.PI);
 }
 function aoOrientar(e) {
   let h = null;
-  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading; // iPhone
-  else if (e.absolute && e.alpha != null) h = rumoCameraPorMatriz(e.alpha, e.beta, e.gamma);           // Android
-  if (e.beta != null) est.inclinacao = e.beta - 90;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading; // iPhone (norte magnético)
+  else if (e.absolute && e.alpha != null) h = rumoCameraPorMatriz(e.alpha, e.beta, e.gamma);
   if (h == null) return;
-  est.temSensor = true;
-  est.bruto = suavizarRumo(est.bruto, h, 0.15);
-  agendar();
+  est.temBussola = true;
+  est.bruto = suavizarRumo(est.bruto, h, 0.1);
+  atualizarRumo();
 }
 async function pedirSensores() {
   try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const r = await DeviceOrientationEvent.requestPermission();
-      if (r !== 'granted') throw new Error('negado');
+    if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') throw 0;
     }
-    window.addEventListener('deviceorientationabsolute', aoOrientar, true);
-    window.addEventListener('deviceorientation', aoOrientar, true);
-  } catch {
-    aviso('Sem acesso à bússola. No iPhone: Ajustes › Safari › Movimento e Orientação. Dá para usar o mapa mesmo assim.');
-  }
+    addEventListener('deviceorientationabsolute', aoOrientar, true);
+    addEventListener('deviceorientation', aoOrientar, true);
+  } catch { $('rumoTxt').textContent = 'Sem bússola: libere Movimento e Orientação no Safari'; }
 }
 async function ligarCamera() {
-  const msg = $('camMsg');
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false });
-    $('video').srcObject = s;
+    $('video').srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch {
-    msg.style.display = 'flex';
-    msg.textContent = 'Câmera indisponível. Libere em Ajustes › Safari › Câmera. O mapa funciona sem ela.';
+    $('camMsg').style.display = 'flex';
+    $('camMsg').textContent = 'Câmera bloqueada. Libere em Ajustes › Safari › Câmera.';
   }
 }
+function novaLeitura(lat, lon, acc) {
+  if (acc > 100) return;
+  const m = mediaGPS(est.leituras);
+  if (m && distancia(m.lat, m.lon, lat, lon) > Math.max(40, acc * 2)) est.leituras = []; // mudou de lugar
+  est.leituras.push({ lat, lon, acc });
+  if (est.leituras.length > 60) est.leituras.shift();
+  const primeira = !est.pos;
+  est.pos = mediaGPS(est.leituras);
+  if (primeira) atualizarRumo();
+  agendar();
+}
 function ligarGPS() {
-  if (!navigator.geolocation) return;
-  navigator.geolocation.watchPosition(p => {
-    const primeira = !est.gps;
-    est.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
-    if (primeira && !est.fixa) mapa.setView([est.gps.lat, est.gps.lon], 15);
-    agendar();
-  }, () => { if (!est.fixa) aviso('Sem localização. Toque em "Minha posição" e marque no mapa onde você está.'); },
-  { enableHighAccuracy: true, maximumAge: 5000 });
+  if (SIM) { novaLeitura(-21.6947, -45.2553, 6); return; }
+  navigator.geolocation?.watchPosition(p => novaLeitura(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+    () => { $('gps').textContent = 'Sem GPS'; }, { enableHighAccuracy: true, maximumAge: 0 });
 }
 
 /* ---------- mapa ---------- */
-const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagens © Esri, Maxar, Earthstar' });
-const rotulos = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom: 19, maxNativeZoom: 18 });
-const ruas = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
-const ini = est.fixa ? [est.fixa.lat, est.fixa.lon] : CENTRO_PADRAO;
-const mapa = L.map('mapa', { zoomControl: false, keyboard: false, layers: [sat, rotulos] }).setView(ini, 15);
-L.control.layers({ 'Satélite': L.layerGroup([sat, rotulos]), 'Ruas': ruas }, null, { position: 'topright' }).addTo(mapa);
-L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(mapa);
-
-const camadas = {
-  cone: L.polygon([], { color: '#ffb020', weight: 0, fillOpacity: 0.16, interactive: false }).addTo(mapa),
-  linha: L.polyline([], { color: '#ffb020', weight: 3, interactive: false }).addTo(mapa),
-  precisao: L.circle(ini, { radius: 0, color: '#4da3ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(mapa),
-  eu: L.circleMarker(ini, { radius: 7, color: '#fff', weight: 2, fillColor: '#4da3ff', fillOpacity: 1, interactive: false }).addTo(mapa),
-  alvoLinha: L.polyline([], { color: '#fff', weight: 2, dashArray: '6 6', interactive: false }).addTo(mapa),
-  alvo: L.circleMarker([0, 0], { radius: 8, color: '#000', weight: 2, fillColor: '#3ddc84', fillOpacity: 1, interactive: false }),
-  marcas: MARCAS.map(m => L.marker([0, 0], { interactive: false,
-    icon: L.divIcon({ className: '', html: `<span class="marca">${m >= 1000 ? (m / 1000).toLocaleString('pt-BR') + ' km' : m + ' m'}</span>`, iconSize: [0, 0] }) })),
-};
-
-mapa.on('click', e => {
-  const { lat, lng } = e.latlng;
-  if (est.modo === 'posicao') {
-    est.fixa = { lat, lon: lng };
-    localStorage.setItem('posFixa', JSON.stringify(est.fixa));
-    sairModo(); aviso('Posição fixada aqui. Agora faça a calibração da bússola.', 4000);
-  } else if (est.modo === 'cal2') {
-    const p = posicao();
-    if (!p) return aviso('Marque sua posição primeiro.');
-    if (distancia(p.lat, p.lon, lat, lng) < 50) return aviso('Escolha um ponto mais longe (mais de 50 m).', 3000);
-    const real = rumo(p.lat, p.lon, lat, lng);
-    est.cal = { offset: angDiff(est.brutoMarcado, real), lat: p.lat, lon: p.lon, data: Date.now() };
-    localStorage.setItem('calibracao', JSON.stringify(est.cal));
-    est.travado = false;
-    sairModo();
-    const o = Math.round(est.cal.offset);
-    aviso(`Bússola calibrada (correção de ${o > 0 ? '+' : ''}${o}°).`, 4000);
-  } else if (est.modo === 'normal') {
-    est.alvo = { lat, lon: lng };
-  }
-  agendar();
-});
+const URL_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const mapa = L.map('mapa', { zoomControl: false, keyboard: false, dragging: false, touchZoom: 'center',
+  scrollWheelZoom: 'center', doubleClickZoom: 'center', boxZoom: false, attributionControl: true })
+  .setView([-21.6947, -45.2553], 17);
+L.tileLayer(URL_SAT, { maxZoom: 20, maxNativeZoom: 18, attribution: '© Esri, Maxar' }).addTo(mapa);
+const linha = L.polyline([], { color: '#ffb020', weight: 3, interactive: false }).addTo(mapa);
+const eu = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#4da3ff', fillOpacity: 1, interactive: false });
+const ALVO_SVG = '<svg viewBox="0 0 44 44" width="44" height="44"><g fill="none" stroke="#000" stroke-width="5"><circle cx="22" cy="22" r="12"/><path d="M22 0v12M22 32v12M0 22h12M32 22h12"/></g><g fill="none" stroke="#3ddc84" stroke-width="2.5"><circle cx="22" cy="22" r="12"/><path d="M22 0v12M22 32v12M0 22h12M32 22h12"/></g></svg>';
+const alvo = L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: 'alvo', html: ALVO_SVG, iconSize: [44, 44], iconAnchor: [22, 22] }) });
+const marcas = MARCAS.map(m => L.marker([0, 0], { interactive: false,
+  icon: L.divIcon({ className: '', html: `<span class="marca">${m >= 1000 ? (m / 1000).toLocaleString('pt-BR') + ' km' : m + ' m'}</span>`, iconSize: [0, 0] }) }));
 
 /* ---------- desenho ---------- */
 let pendente = false;
 function agendar() { if (!pendente) { pendente = true; requestAnimationFrame(desenhar); } }
 function desenhar() {
   pendente = false;
-  const p = posicao(), h = rumoAtual();
-  // HUD
-  $('rumoTxt').textContent = h == null ? (est.temSensor ? 'Rumo —' : 'Sem bússola') : `Rumo ${String(Math.round(h)).padStart(3, '0')}° ${cardeal(h)}`;
-  $('calTxt').textContent = calValida() ? '✓ calibrado' : 'não calibrado';
-  $('calTxt').style.color = calValida() ? 'var(--ok)' : 'var(--ac)';
-  $('incTxt').textContent = est.inclinacao == null ? '' : `${est.inclinacao >= 0 ? '+' : '−'}${Math.abs(est.inclinacao).toFixed(1).replace('.', ',')}°`;
-  $('trava').style.display = est.travado ? 'block' : 'none';
-  $('btTravar').classList.toggle('on', est.travado);
-  $('btTravar').textContent = est.travado ? 'Destravar' : 'Travar mira';
-  $('btPosicao').textContent = est.fixa ? 'Posição ✓' : 'Minha posição';
-  if (!p) return;
-  const ll = [p.lat, p.lon];
-  camadas.eu.setLatLng(ll);
-  camadas.precisao.setLatLng(ll).setRadius(p.erro);
-  // linha de visada
-  if (h != null) {
-    camadas.linha.setLatLngs([ll, destino(p.lat, p.lon, h, ALCANCE)]);
-    const e = erroRumo(), arco = [];
-    for (let a = -e; a <= e + 0.01; a += e / 8) arco.push(destino(p.lat, p.lon, h + a, ALCANCE));
-    camadas.cone.setLatLngs([ll, ...arco]);
-    MARCAS.forEach((m, i) => camadas.marcas[i].setLatLng(destino(p.lat, p.lon, h, m)).addTo(mapa));
-  }
-  // alvo
-  if (est.alvo) {
-    const d = distancia(p.lat, p.lon, est.alvo.lat, est.alvo.lon);
-    const err = erroDistanciaMapa({ erroPosicao: p.erro, lat: p.lat, zoom: mapa.getZoom() });
-    const r = rumo(p.lat, p.lon, est.alvo.lat, est.alvo.lon);
-    camadas.alvo.setLatLng([est.alvo.lat, est.alvo.lon]).addTo(mapa);
-    camadas.alvoLinha.setLatLngs([ll, [est.alvo.lat, est.alvo.lon]]);
-    $('dist').className = ''; $('dist').textContent = formatarDist(d, err);
-    $('erro').textContent = formatarErro(err);
-    let det = `Rumo ${String(Math.round(r)).padStart(3, '0')}° · posição ${p.fonte === 'fixa' ? 'fixada' : `GPS ±${Math.round(p.erro)} m`}`;
-    if (h != null) {
-      const lat = desvioLateral(d, r, h), fora = Math.abs(angDiff(h, r)) > erroRumo();
-      det += ` · ${Math.round(Math.abs(lat))} m à ${lat > 0 ? 'direita' : 'esquerda'} da mira${fora ? ' (fora da faixa)' : ''}`;
-    }
-    if (mapa.getZoom() < 17) det += ' · aproxime o mapa para tocar com mais precisão';
-    $('det').textContent = det;
-  }
+  const p = est.pos, h = est.exibido;
+  $('gps').textContent = p ? `GPS ± ${Math.round(p.erro)} m` : 'GPS…';
+  $('gps').style.color = !p ? '#fff' : p.erro <= 15 ? 'var(--ok)' : 'var(--ac)';
+  $('rumoTxt').textContent = h == null ? (est.temBussola ? '' : $('rumoTxt').textContent) : `${String(Math.round(h)).padStart(3, '0')}° ${cardeal(h)}`;
+  if (!p || h == null) { $('dist').textContent = '—'; $('erro').textContent = ''; return; }
+  const ll = [p.lat, p.lon], ponto = destino(p.lat, p.lon, h, est.dist);
+  eu.setLatLng(ll).addTo(mapa);
+  linha.setLatLngs([ll, destino(p.lat, p.lon, h, Math.max(2000, est.dist * 1.3))]);
+  MARCAS.forEach((m, i) => { // esconde a marca que ficaria embaixo do alvo
+    if (Math.abs(m - est.dist) < est.dist * 0.06) marcas[i].remove(); else marcas[i].setLatLng(destino(p.lat, p.lon, h, m)).addTo(mapa);
+  });
+  alvo.setLatLng(ponto).addTo(mapa);
+  mapa.setView(ponto, mapa.getZoom(), { animate: false });
+  $('dist').textContent = formatarDist(est.dist, p.erro);
+  $('erro').textContent = formatarErro(p.erro);
 }
 
-/* ---------- modos e botões ---------- */
-let tAviso;
-function aviso(txt, ms = 5000) {
-  if (est.modo !== 'normal') return;
-  const f = $('faixa'); clearTimeout(tAviso);
-  f.innerHTML = ''; f.textContent = txt; f.style.display = 'block';
-  tAviso = setTimeout(() => { if (est.modo === 'normal') f.style.display = 'none'; }, ms);
-}
-function faixa(txt, botoes) {
-  const f = $('faixa'); clearTimeout(tAviso);
-  f.innerHTML = `<div>${txt}</div><div class="bts"></div>`;
-  for (const [rot, fn, pri] of botoes) {
-    const b = document.createElement('button'); b.textContent = rot; if (pri) b.className = 'pri';
-    b.onclick = fn; f.querySelector('.bts').append(b);
-  }
-  f.style.display = 'block';
-}
-function sairModo() { est.modo = 'normal'; $('faixa').style.display = 'none'; agendar(); }
-
-$('btTravar').onclick = () => {
-  if (rumoAtual() == null && !est.travado) return aviso('Sem bússola para travar.');
-  est.travado = !est.travado; est.rumoTravado = est.travado ? rumoAtual() : null; agendar();
-};
-$('btPosicao').onclick = () => {
-  est.modo = 'posicao';
-  faixa('Toque no mapa <b>exatamente onde você está</b> (a sua janela). Aproxime bem o mapa antes.', [
-    ...(est.fixa ? [['Usar GPS', () => { est.fixa = null; localStorage.removeItem('posFixa'); sairModo(); }]] : []),
-    ['Cancelar', sairModo]]);
-};
-$('btCalibrar').onclick = () => {
-  if (!posicao()) return aviso('Marque sua posição primeiro (botão "Minha posição").');
-  if (est.bruto == null) return aviso('A bússola ainda não respondeu. Mexa o celular em forma de 8 e tente de novo.');
-  est.modo = 'cal1'; est.travado = false;
-  faixa('<b>1.</b> Mire o centro da câmera num ponto que você reconheça no mapa (torre, igreja, quina de prédio), longe de você.', [
-    ['Marcar mira', () => {
-      est.brutoMarcado = est.bruto; est.modo = 'cal2';
-      est.travado = true; est.rumoTravado = normDeg(est.bruto + (calValida() ? est.cal.offset : 0));
-      faixa('<b>2.</b> Agora toque <b>esse mesmo ponto</b> no mapa.', [['Cancelar', () => { est.travado = false; sairModo(); }]]);
-      agendar();
-    }, true],
-    ...(est.cal ? [['Apagar', () => { est.cal = null; localStorage.removeItem('calibracao'); sairModo(); }]] : []),
-    ['Cancelar', sairModo]]);
-};
-$('ajuda').onclick = $('btLerAntes').onclick = () => { $('comoFunciona').style.display = 'block'; };
-$('btFecharAjuda').onclick = () => { $('comoFunciona').style.display = 'none'; };
-
-$('btComecar').onclick = async () => {
-  const sens = pedirSensores();          // precisa ser o primeiro passo do toque (iPhone)
-  $('inicio').style.display = 'none';
-  await sens;
-  ligarCamera(); ligarGPS();
-  try { await navigator.wakeLock?.request('screen'); } catch {}
-  mapa.invalidateSize();
-  setTimeout(() => { if (!est.temSensor) { agendar(); } }, 3000);
+/* ---------- régua ---------- */
+let xAnt = null, deslocamento = 0;
+const regua = $('regua');
+regua.addEventListener('pointerdown', e => { xAnt = e.clientX; regua.setPointerCapture(e.pointerId); });
+regua.addEventListener('pointermove', e => {
+  if (xAnt == null) return;
+  const dx = e.clientX - xAnt; xAnt = e.clientX;
+  est.dist = moverRegua(est.dist, -dx);          // arrastar para a esquerda afasta, como puxar uma fita
+  deslocamento += dx; $('riscos').style.backgroundPositionX = `${deslocamento}px, ${deslocamento}px`;
   agendar();
-};
-
-// teste no computador: setas giram a mira quando não há bússola
-window.addEventListener('keydown', e => {
-  if (est.temSensor || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-  est.bruto = normDeg((est.bruto ?? 0) + (e.key === 'ArrowRight' ? 2 : -2)); agendar();
 });
+const soltar = () => { if (xAnt != null) localStorage.setItem('dist', JSON.stringify(est.dist)); xAnt = null; };
+regua.addEventListener('pointerup', soltar); regua.addEventListener('pointercancel', soltar);
 
+/* ---------- girar a linha (ajuste fino da bússola) ---------- */
+function girar(g) {
+  if (!est.pos) return;
+  est.ajuste = { graus: ajusteAqui() + g, lat: est.pos.lat, lon: est.pos.lon };
+  localStorage.setItem('ajuste', JSON.stringify(est.ajuste));
+  est.exibido = rumoVerdadeiro(); agendar();
+}
+$('girarE').onclick = () => girar(-0.5);
+$('girarD').onclick = () => girar(0.5);
+
+/* ---------- foto da medida ---------- */
+const espera = ms => new Promise(r => setTimeout(r, ms));
+function carregarImg(src) {
+  return new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+}
+async function desenharMapa(ctx, y0, W, H, p, h) {
+  const z = Math.min(18, Math.round(mapa.getZoom()) + 1);
+  const ponto = destino(p.lat, p.lon, h, est.dist);
+  const c = mapa.project(ponto, z), ox = c.x - W / 2, oy = c.y - H / 2;
+  const tiles = [];
+  for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + W) / 256); tx++)
+    for (let ty = Math.floor(oy / 256); ty <= Math.floor((oy + H) / 256); ty++)
+      tiles.push(carregarImg(URL_SAT.replace('{z}', z).replace('{y}', ty).replace('{x}', tx)).then(i => i && ctx.drawImage(i, tx * 256 - ox, y0 + ty * 256 - oy)));
+  ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, H); ctx.clip();
+  ctx.fillStyle = '#111'; ctx.fillRect(0, y0, W, H);
+  await Promise.all(tiles);
+  const px = ll => { const q = mapa.project(ll, z); return [q.x - ox, y0 + q.y - oy]; };
+  const [ax, ay] = px([p.lat, p.lon]), [bx, by] = px(destino(p.lat, p.lon, h, Math.max(2000, est.dist * 1.3)));
+  ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  ctx.fillStyle = '#4da3ff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ax, ay, 11, 0, 7); ctx.fill(); ctx.stroke();
+  for (const [cor, lw] of [['#000', 9], ['#3ddc84', 4]]) {
+    ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(W / 2, y0 + H / 2, 26, 0, 7);
+    ctx.moveTo(W / 2, y0 + H / 2 - 50); ctx.lineTo(W / 2, y0 + H / 2 - 26); ctx.moveTo(W / 2, y0 + H / 2 + 26); ctx.lineTo(W / 2, y0 + H / 2 + 50);
+    ctx.moveTo(W / 2 - 50, y0 + H / 2); ctx.lineTo(W / 2 - 26, y0 + H / 2); ctx.moveTo(W / 2 + 26, y0 + H / 2); ctx.lineTo(W / 2 + 50, y0 + H / 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#fffc'; ctx.font = '22px system-ui, sans-serif'; ctx.fillText('Imagens © Esri, Maxar', 16, y0 + H - 16);
+  ctx.restore();
+}
+async function compor() {
+  const p = est.pos, h = est.exibido, v = $('video'), W = 1080;
+  const temCam = v.videoWidth > 0, box = $('cam').getBoundingClientRect();
+  const hCam = temCam ? Math.round(W * box.height / box.width) : 0, hInfo = 250, hMapa = 760;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = hCam + hInfo + hMapa;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, cv.height);
+  if (temCam) { // mesmo enquadramento da tela (cover)
+    const s = Math.max(W / v.videoWidth, hCam / v.videoHeight), sw = W / s, sh = hCam / s;
+    ctx.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, W, hCam);
+    ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 5; const cx = W / 2, cy = hCam / 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.moveTo(cx, cy - 80); ctx.lineTo(cx, cy - 48); ctx.moveTo(cx, cy + 48); ctx.lineTo(cx, cy + 80);
+    ctx.moveTo(cx - 80, cy); ctx.lineTo(cx - 48, cy); ctx.moveTo(cx + 48, cy); ctx.lineTo(cx + 80, cy); ctx.stroke();
+  }
+  const y = hCam;
+  ctx.fillStyle = '#fff'; ctx.font = '800 104px system-ui, sans-serif'; ctx.textBaseline = 'alphabetic';
+  const txt = formatarDist(est.dist, p.erro); ctx.fillText(txt, 40, y + 120);
+  ctx.fillStyle = '#ffb020'; ctx.font = '700 52px system-ui, sans-serif'; ctx.fillText(formatarErro(p.erro), 60 + measure(ctx, txt), y + 120);
+  ctx.fillStyle = '#d4d4d8'; ctx.font = '34px system-ui, sans-serif';
+  ctx.fillText(`Rumo ${String(Math.round(h)).padStart(3, '0')}° ${cardeal(h)} · GPS ± ${Math.round(p.erro)} m`, 40, y + 180);
+  const agora = new Date();
+  ctx.fillStyle = '#a1a1aa'; ctx.font = '30px system-ui, sans-serif';
+  ctx.fillText(`${agora.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, 40, y + 228);
+  await desenharMapa(ctx, hCam + hInfo, W, hMapa, p, h);
+  return cv;
+}
+function measure(ctx, txt) { ctx.save(); ctx.font = '800 104px system-ui, sans-serif'; const w = ctx.measureText(txt).width; ctx.restore(); return w; }
+
+let arquivo = null;
+$('foto').onclick = async () => {
+  if (!est.pos || est.exibido == null) return;
+  $('contagem').style.display = 'flex';
+  for (const n of [2, 1]) { $('contaNum').textContent = n; await espera(1000); }
+  $('contagem').style.display = 'none';
+  const cv = await compor();
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+  const a = new Date(), d2 = n => String(n).padStart(2, '0');
+  arquivo = new File([blob], `telemetro-${a.getFullYear()}${d2(a.getMonth() + 1)}${d2(a.getDate())}-${d2(a.getHours())}${d2(a.getMinutes())}${d2(a.getSeconds())}.jpg`, { type: 'image/jpeg' });
+  $('imgResultado').src = URL.createObjectURL(blob);
+  $('resultado').style.display = 'flex';
+};
+$('btSalvar').onclick = async () => {
+  if (!arquivo) return;
+  if (navigator.canShare?.({ files: [arquivo] })) { try { await navigator.share({ files: [arquivo] }); } catch {} return; }
+  const l = document.createElement('a'); l.href = URL.createObjectURL(arquivo); l.download = arquivo.name; l.click();
+};
+$('btFechar').onclick = () => { $('resultado').style.display = 'none'; };
+
+/* ---------- início ---------- */
+$('ajuda').onclick = () => { $('comoFunciona').style.display = 'flex'; };
+$('btFecharAjuda').onclick = () => { $('comoFunciona').style.display = 'none'; };
+$('btComecar').onclick = async () => {
+  const s = pedirSensores();      // no iPhone isso precisa vir direto do toque
+  $('inicio').style.display = 'none';
+  await s; ligarCamera(); ligarGPS();
+  try { await navigator.wakeLock?.request('screen'); } catch {}
+  mapa.invalidateSize(); agendar();
+};
+addEventListener('keydown', e => { // computador: setas giram a "bússola"
+  if (est.temBussola || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  est.bruto = normDeg((est.bruto ?? 90) + (e.key === 'ArrowRight' ? 2 : -2)); atualizarRumo();
+});
+if (SIM) { est.bruto = 90; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-agendar();

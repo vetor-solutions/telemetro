@@ -2,7 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { distancia, rumo, destino, angDiff, normDeg, desvioLateral, meiaLarguraCone,
-  metrosPorPixel, erroDistanciaMapa, suavizarRumo, formatarDist, formatarErro, cardeal } from '../geo.js';
+  metrosPorPixel, erroDistanciaMapa, suavizarRumo, formatarDist, formatarErro, cardeal,
+  moverRegua, mediaGPS, zonaMorta } from '../geo.js';
+import { declinacao } from '../declinacao.js';
+
+test('declinação magnética em Três Corações ≈ −22,6° (WMM-2025)', () => {
+  perto(declinacao(-21.6947, -45.2553, new Date('2026-12-17')), -22.6, 0.3);
+});
 
 const perto = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} não está a ±${tol} de ${b}`);
 
@@ -56,6 +62,26 @@ test('erro de distância combina GPS e toque', () => {
 test('suavização circular não salta no norte', () => {
   const v = suavizarRumo(355, 5, 0.5);
   assert.ok(v === 0 || Math.abs(angDiff(0, v)) < 1e-9);
+});
+
+test('régua: precisa perto de 1,5 km e limitada', () => {
+  perto(moverRegua(1500, 1) - 1500, 4.5, 0.1);         // 1 px ≈ 4,5 m a 1,5 km
+  assert.equal(moverRegua(20, -5000), 10);
+  assert.equal(moverRegua(4000, 5000), 5000);
+  perto(moverRegua(moverRegua(800, 120), -120), 800, 1e-9);
+});
+
+test('média do GPS pesa as leituras boas', () => {
+  const m = mediaGPS([{ lat: -21.69, lon: -45.25, acc: 5 }, { lat: -21.70, lon: -45.26, acc: 50 }]);
+  assert.ok(Math.abs(m.lat + 21.69) < 0.0002);
+  assert.equal(m.erro, 5);
+  assert.equal(mediaGPS([]), null);
+});
+
+test('zona morta segura o rumo no tripé', () => {
+  assert.equal(zonaMorta(100, 100.4), 100);
+  assert.equal(zonaMorta(100, 101), 101);
+  assert.equal(zonaMorta(359.8, 0.2), 359.8);
 });
 
 test('formatação honesta', () => {

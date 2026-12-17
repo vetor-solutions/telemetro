@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Telêmetro da Janela</title>
-<meta name="description" content="Estime a distância até o que você vê pela janela: mire com a câmera e ache o ponto no mapa.">
-<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="Estime a distância até o que você vê pela janela: mire com a câmera e leve o marcador até o objeto no mapa.">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:title" content="Telêmetro da Janela">
-<meta property="og:description" content="Mire com a câmera, ache o ponto no mapa, leia a distância.">
+<meta property="og:description" content="Mire com a câmera, leve o marcador até o objeto, leia a distância.">
 <meta property="og:image" content="https://vetor-solutions.github.io/telemetro/og-telemetro-v1.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -21,101 +21,106 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-:root{--bg:#0b0d10;--pn:#15191f;--ln:#2a313b;--tx:#f2f4f7;--tx2:#9aa4b2;--ac:#ffb020;--ok:#3ddc84;--er:#ff5d5d}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-button{font-family:inherit;cursor:pointer}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
-#app{display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top)}
-/* leitura */
-#leitura{padding:8px 14px 6px;background:var(--bg);display:flex;align-items:flex-end;justify-content:space-between;gap:8px;border-bottom:1px solid var(--ln)}
-#dist{font-size:44px;font-weight:800;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums}
-#dist.vazio{font-size:20px;font-weight:600;color:var(--tx2);letter-spacing:0}
-#erro{font-size:18px;color:var(--ac);font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
-#det{font-size:13px;color:var(--tx2);margin-top:2px}
-#ajuda{flex:0 0 auto;width:40px;height:40px;border-radius:50%;border:1px solid var(--ln);background:var(--pn);color:var(--tx);font-size:20px;font-weight:700}
-/* camera */
-#cam{position:relative;height:38dvh;background:#000;overflow:hidden}
+:root{--ac:#ffb020;--tx:#fff;--tx2:#a1a1aa;--ok:#3ddc84}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button{font-family:inherit;cursor:pointer;border:0}
+html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:none}
+#app{display:flex;flex-direction:column;height:100dvh}
+
+/* câmera */
+#cam{position:relative;height:46dvh;background:#111;overflow:hidden}
 #cam video{width:100%;height:100%;object-fit:cover;display:block}
-#mira{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);pointer-events:none}
-#hud{position:absolute;left:8px;right:8px;bottom:6px;display:flex;justify-content:space-between;font-size:15px;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000;font-variant-numeric:tabular-nums}
-#camMsg{position:absolute;inset:0 0 auto 0;display:none;align-items:flex-start;justify-content:center;text-align:center;padding:20px;color:var(--tx2);font-size:15px}
-#trava{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--ac);color:#000;font-weight:800;font-size:13px;padding:4px 10px;border-radius:12px;display:none}
+#mira{position:absolute;left:50%;top:50%;width:72px;height:72px;transform:translate(-50%,-50%);pointer-events:none}
+.pilula{position:absolute;top:calc(10px + env(safe-area-inset-top));background:#000a;padding:6px 11px;border-radius:20px;font-size:14px;font-weight:600;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#gps{left:12px}
+#ajuda{right:12px;width:34px;height:34px;padding:0;color:#fff;font-size:17px;font-weight:700}
+#rumoTxt{position:absolute;left:12px;bottom:12px;font-size:15px;font-weight:700;text-shadow:0 1px 4px #000;font-variant-numeric:tabular-nums}
+#camMsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;color:var(--tx2);font-size:15px}
+#foto{position:absolute;right:14px;bottom:12px;width:66px;height:66px;border-radius:50%;background:transparent;border:4px solid #fff;padding:0}
+#foto::after{content:"";position:absolute;inset:4px;border-radius:50%;background:#fff}
+#foto:active::after{background:#ddd}
+
+/* leitura */
+#leitura{display:flex;align-items:baseline;justify-content:center;gap:12px;padding:10px 12px 8px;background:#000}
+#dist{font-size:46px;font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1}
+#erro{font-size:19px;font-weight:700;color:var(--ac);font-variant-numeric:tabular-nums}
+
 /* mapa */
-#mapa{flex:1;min-height:0;background:#111}
+#mapaBox{position:relative;flex:1;min-height:0}
+#mapa{position:absolute;inset:0;background:#111}
 .leaflet-container{background:#111;font-family:inherit}
-.marca{background:#000c;color:#fff;border:1px solid var(--ac);border-radius:8px;font-size:12px;font-weight:700;padding:1px 5px;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
-/* barra */
-#barra{display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--ln)}
-#barra button{flex:1;height:58px;border-radius:14px;border:1px solid var(--ln);background:var(--pn);color:var(--tx);font-size:16px;font-weight:700}
-#barra button.on{background:var(--ac);color:#000;border-color:var(--ac)}
-/* faixa de instrução */
-#faixa{display:none;padding:10px 12px;background:#2a2108;border-bottom:1px solid var(--ac);font-size:15px;line-height:1.35}
-#faixa .bts{display:flex;gap:8px;margin-top:8px}
-#faixa button{flex:1;height:46px;border-radius:12px;border:1px solid var(--ac);background:transparent;color:var(--tx);font-size:15px;font-weight:700}
-#faixa button.pri{background:var(--ac);color:#000}
+.leaflet-control-attribution{font-size:9px}
+.alvo{width:44px;height:44px;margin:-22px 0 0 -22px}
+.marca{background:#000c;color:#fff;border-radius:7px;font-size:11px;font-weight:700;padding:1px 5px;white-space:nowrap;display:inline-block;transform:translate(-50%,-50%)}
+.girar{position:absolute;top:50%;transform:translateY(-50%);z-index:500;width:46px;height:46px;border-radius:50%;background:#000b;color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center}
+#girarE{left:10px} #girarD{right:10px}
+
+/* régua */
+#regua{position:relative;height:calc(70px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:#0d0d0f;border-top:1px solid #222;touch-action:none;cursor:ew-resize}
+#riscos{position:absolute;left:0;right:0;top:0;height:70px;
+  background-image:repeating-linear-gradient(90deg,#555 0 2px,transparent 2px 14px),repeating-linear-gradient(90deg,#999 0 2px,transparent 2px 70px);
+  background-size:auto 22px,auto 36px;background-repeat:repeat-x;background-position-y:center,center}
+#regua .centro{position:absolute;left:50%;top:10px;height:50px;width:3px;margin-left:-1.5px;background:var(--ac);border-radius:2px}
+#regua .dica{position:absolute;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom));text-align:center;font-size:11px;color:var(--tx2);pointer-events:none}
+
 /* telas */
-.tela{position:fixed;inset:0;background:var(--bg);z-index:2000;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom))}
-.tela h1{font-size:30px;margin:6px 0 10px}
-.tela h2{font-size:19px;margin:22px 0 6px;color:var(--ac)}
-.tela p,.tela li{font-size:16px;line-height:1.45;color:#d6dbe2}
-.tela .grande{width:100%;height:62px;border-radius:16px;border:0;background:var(--ac);color:#000;font-size:19px;font-weight:800;margin-top:18px}
-.tela .sec{background:transparent;border:1px solid var(--ln);color:var(--tx)}
-#comoFunciona{display:none}
+.tela{position:fixed;inset:0;z-index:3000;background:#000;display:flex;flex-direction:column;justify-content:center;padding:calc(30px + env(safe-area-inset-top)) 28px calc(30px + env(safe-area-inset-bottom));overflow:auto}
+.tela h1{font-size:34px;margin:0 0 14px}
+.tela p{font-size:17px;line-height:1.5;color:#d4d4d8;margin:0 0 12px}
+.tela .grande{height:60px;border-radius:16px;background:var(--ac);color:#000;font-size:19px;font-weight:800;margin-top:18px}
+#comoFunciona,#resultado,#contagem{display:none}
+#contagem{z-index:2500;background:transparent;pointer-events:none;align-items:center;font-size:120px;font-weight:800;text-shadow:0 4px 20px #000}
+#resultado{justify-content:flex-start;gap:14px;background:#000}
+#resultado img{width:100%;max-height:70dvh;object-fit:contain;border-radius:12px}
+#resultado .bts{display:flex;gap:10px}
+#resultado .bts button{flex:1;height:58px;border-radius:16px;font-size:18px;font-weight:800}
+#btSalvar{background:var(--ac);color:#000}
+#btFechar{background:#27272a;color:#fff}
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="leitura">
-    <div>
-      <div id="dist" class="vazio">Toque no mapa onde está o objeto</div>
-      <div id="erro"></div>
-      <div id="det"></div>
-    </div>
-    <button id="ajuda" aria-label="Como funciona">?</button>
-  </div>
-  <div id="faixa"></div>
   <div id="cam">
     <video id="video" playsinline muted autoplay></video>
-    <svg id="mira" viewBox="0 0 64 64"><g stroke="#ffb020" stroke-width="2.5" fill="none"><circle cx="32" cy="32" r="14"/><path d="M32 0v20M32 44v20M0 32h20M44 32h20"/></g><circle cx="32" cy="32" r="2" fill="#ffb020"/></svg>
-    <div id="trava">MIRA TRAVADA</div>
-    <div id="hud"><span id="rumoTxt">Rumo —</span><span id="calTxt"></span><span id="incTxt"></span></div>
+    <svg id="mira" viewBox="0 0 72 72"><g stroke="#ffb020" stroke-width="2.5" fill="none"><circle cx="36" cy="36" r="15"/><path d="M36 0v22M36 50v22M0 36h22M50 36h22"/></g><circle cx="36" cy="36" r="2.2" fill="#ffb020"/></svg>
+    <div class="pilula" id="gps">GPS…</div>
+    <button class="pilula" id="ajuda" aria-label="Como usar">?</button>
+    <div id="rumoTxt"></div>
     <div id="camMsg"></div>
+    <button id="foto" aria-label="Tirar foto da medida"></button>
   </div>
-  <div id="mapa"></div>
-  <div id="barra">
-    <button id="btTravar">Travar mira</button>
-    <button id="btCalibrar">Calibrar</button>
-    <button id="btPosicao">Minha posição</button>
+  <div id="leitura"><span id="dist">—</span><span id="erro"></span></div>
+  <div id="mapaBox">
+    <div id="mapa"></div>
+    <button class="girar" id="girarE" aria-label="Girar linha para a esquerda">↺</button>
+    <button class="girar" id="girarD" aria-label="Girar linha para a direita">↻</button>
   </div>
+  <div id="regua"><div id="riscos"></div><div class="centro"></div><div class="dica">arraste para levar o marcador até o objeto</div></div>
 </div>
 
 <section class="tela" id="inicio">
-  <h1>Telêmetro da Janela</h1>
-  <p>Mire a câmera no objeto. A linha laranja no mapa mostra para onde você está apontando. Ache o objeto ao longo dela e toque nele: a distância aparece em cima.</p>
-  <p>O app vai pedir câmera, localização e sensores de movimento. Nada sai do seu celular.</p>
+  <h1>Telêmetro</h1>
+  <p>Aponte a câmera para o objeto.</p>
+  <p>Arraste a régua até o marcador ficar em cima dele no mapa.</p>
+  <p>Leia a distância.</p>
   <button class="grande" id="btComecar">Começar</button>
-  <button class="grande sec" id="btLerAntes">Como funciona</button>
 </section>
 
 <section class="tela" id="comoFunciona">
-  <h1>Como funciona</h1>
-  <h2>A medida</h2>
-  <p>A distância vem do mapa: da sua posição até o ponto que você tocou. Se você tocar no lugar certo, ela é boa (erro de poucos metros). A câmera e a bússola só servem para mostrar a direção.</p>
-  <h2>Faça uma vez na janela</h2>
-  <ol>
-    <li><b>Minha posição:</b> toque no mapa exatamente onde fica a sua janela. Dentro de casa o GPS erra 10 a 50 m; fixando à mão, o erro cai para uns 3 m.</li>
-    <li><b>Calibrar:</b> mire num ponto que você reconhece no mapa (uma torre, uma igreja, a esquina de um prédio), toque em "Marcar mira" e depois toque esse ponto no mapa. Isso corrige a bússola, que sem calibrar pode errar 20° ou mais (inclusive a diferença entre norte magnético e verdadeiro, que aqui é de uns 22°).</li>
-  </ol>
-  <h2>Limites honestos</h2>
-  <ul>
-    <li>A bússola erra perto de metal, concreto armado, alto-falante e capinha com ímã. Recalibre se mudar o celular de lugar.</li>
-    <li>A faixa clara em volta da linha mostra onde o objeto provavelmente está: ±4° calibrado, ±20° sem calibrar. A 1,5 km, 4° são uns 100 m para cada lado.</li>
-    <li>Se você tocar no ponto errado do mapa, a distância sai errada. Confira pelo satélite: telhados, ruas, árvores.</li>
-    <li>O "±" combina o erro da sua posição com o do toque do dedo. Não inclui confundir um prédio com outro.</li>
-  </ul>
-  <h2>Próximas etapas</h2>
-  <p>Medida pela inclinação (para objetos perto), pelo tamanho conhecido, histórico com foto e perfis.</p>
+  <h1>Como usar</h1>
+  <p><b>1. Aponte.</b> Mire o centro da câmera no objeto. Com tripé fica mais firme. A linha laranja no mapa segue a câmera.</p>
+  <p><b>2. Arraste a régua</b> embaixo até o marcador ficar em cima do objeto na foto de satélite. Devagar, ela anda de metro em metro.</p>
+  <p><b>3. Se a linha passar ao lado do objeto,</b> toque em ↺ ou ↻ até ela passar em cima. O app lembra esse ajuste aqui.</p>
+  <p><b>4. Foto:</b> o botão branco tira uma foto da medida 2 segundos depois do toque, para o celular parar de balançar.</p>
+  <p style="color:#a1a1aa">A distância é contada da sua posição pelo GPS até o marcador. O "±" vem da precisão do GPS. Ele não sabe se você escolheu o prédio certo: isso é com seus olhos.</p>
   <button class="grande" id="btFecharAjuda">Entendi</button>
+</section>
+
+<section class="tela" id="contagem"><span id="contaNum"></span></section>
+
+<section class="tela" id="resultado">
+  <img id="imgResultado" alt="Foto da medida">
+  <div class="bts"><button id="btFechar">Fechar</button><button id="btSalvar">Salvar</button></div>
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

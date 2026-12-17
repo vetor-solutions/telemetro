@@ -75,6 +75,30 @@ export function formatarErro(e) {
   return '± ' + v.toLocaleString('pt-BR') + ' m';
 }
 
+/** Régua: arrastar dx pixels muda a distância em proporção (1 px ≈ 0,3%), entre min e max */
+export function moverRegua(dist, dx, min = 10, max = 5000) {
+  return Math.min(max, Math.max(min, dist * Math.exp(dx * 0.003)));
+}
+
+/**
+ * Média das leituras de GPS com o celular parado (tripé), pesada pela precisão.
+ * leituras: [{lat, lon, acc}]. Erro informado = a melhor precisão vista (sem prometer mais que isso).
+ */
+export function mediaGPS(leituras) {
+  if (!leituras.length) return null;
+  let sw = 0, la = 0, lo = 0, melhor = Infinity;
+  for (const { lat, lon, acc } of leituras) {
+    const w = 1 / Math.max(acc, 1) ** 2; sw += w; la += lat * w; lo += lon * w; melhor = Math.min(melhor, acc);
+  }
+  return { lat: la / sw, lon: lo / sw, erro: Math.max(3, melhor) };
+}
+
+/** Filtro para tripé: só muda o rumo exibido se a variação passar da zona morta */
+export function zonaMorta(exibido, novo, limite = 0.6) {
+  if (exibido == null) return novo;
+  return Math.abs(angDiff(exibido, novo)) > limite ? novo : exibido;
+}
+
 /** Rumo cardeal curto em pt-BR */
 export function cardeal(g) {
   const n = ['N', 'NNE', 'NE', 'ENE', 'L', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
